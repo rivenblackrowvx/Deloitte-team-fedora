@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 
-from soc import engine, pipeline, correlate as CO, investigate as INV, llm, workflow as WF, simulate as SIM, replay as RP  # noqa: E402
+from soc import engine, pipeline, correlate as CO, investigate as INV, llm, workflow as WF, simulate as SIM, replay as RP, defensa as DEF  # noqa: E402
 from soc import timeutil as T  # noqa: E402
 from soc.data import Dataset  # noqa: E402
 from soc.tools import Toolkit  # noqa: E402
@@ -40,8 +40,20 @@ def _load():
     results, tickets, reports, metrics = pipeline.run(ds, verbose=False, write=True)
     S.update(ds=ds, results=results, tickets=tickets, by_ticket={t["ticket_id"]: t for t in tickets},
              reports={r["ticket_id"]: r for r in reports}, metrics=metrics)
+    try:  # logs nuevos de la defensa (antes de la reproducción, que lee el dataset en segundo plano)
+        S["defensa_logs"] = DEF.load_saved_logs(ds)
+    except Exception as ex:
+        S["defensa_logs"] = []
+        print("[defensa] no se pudieron recuperar los logs:", ex)
     S["replay"] = RP.Replay(ds, results, tickets)
     S["replay"].start()  # en segundo plano: la web funciona mientras se prepara
+    try:
+        saved = DEF.load_saved()
+        if saved:
+            _apply_defensa(DEF.run(ds, saved, results))
+            print(f"[defensa] {len(saved)} alertas de la defensa recuperadas de out/defensa/")
+    except Exception as ex:
+        print("[defensa] no se pudieron recuperar:", ex)
     # acciones ya ejecutadas en sesiones anteriores
     if os.path.exists(ACTIONS_LOG):
         for l in open(ACTIONS_LOG, encoding="utf-8"):
@@ -55,6 +67,36 @@ def _load():
             t = S["by_ticket"].get(rec.get("ticket_id"))
             if t is not None:
                 t.setdefault("human_decisions", []).append(rec)
+
+
+def _drop_defensa():
+    old = S.get("defensa")
+    if not old:
+        return
+    ds = S["ds"]
+    for aid in old["ids"]:
+        S["results"].pop(aid, None)
+        a = ds.alerts.get(aid)
+        if a is not None and a.get("_defensa_order"):
+            for k in ds.alert_keys(a):
+                if aid in ds.alert_idx.get(k, []):
+                    ds.alert_idx[k].remove(aid)
+            ds.alerts.pop(aid, None)
+    S["tickets"] = [t for t in S["tickets"] if not t.get("defensa")]
+    S["by_ticket"] = {t["ticket_id"]: t for t in S["tickets"]}
+    for tid in list(S["reports"]):
+        if tid.startswith("TKT-DEF"):
+            S["reports"].pop(tid)
+    S["defensa"] = None
+
+
+def _apply_defensa(d):
+    _drop_defensa()
+    S["results"].update(d["results"])
+    S["tickets"] = d["tickets"] + S["tickets"]
+    S["by_ticket"] = {t["ticket_id"]: t for t in S["tickets"]}
+    S["reports"].update(d["reports"])
+    S["defensa"] = d
 
 
 @app.on_event("startup")
@@ -294,6 +336,66 @@ def demo_reset():
     return {"ok": True}
 
 
+@app.get("/api/defensa")
+def defensa_get():
+    d = S.get("defensa")
+    from soc.data import LOG_SOURCES
+    if not d:
+        return {"loaded": False, "sources": LOG_SOURCES, "logs": S.get("defensa_logs") or []}
+    items = []
+    for aid in d["ids"]:
+        r = d["results"][aid]
+        items.append({"alert_id": aid, "original_id": r["original_id"], "order": r["order"], "rule_id": r["rule_id"], "rule_name": r["rule_name"],
+                      "created_at": r["created_at"], "title": r["title"], "verdict": r["verdict"], "confidence": r["confidence"], "severity": r["severity"],
+                      "escalate": r["escalation"]["escalate"], "escalate_to": r["escalation"].get("to", ""), "ticket_id": r.get("ticket_id"),
+                      "related": d["related"].get(aid, []), "triage_ms": r["triage_ms"], "injection": bool(r.get("injection")),
+                      "questions": r.get("open_questions", [])[:3], "dataset_twin": r.get("dataset_twin")})
+    tk = [{"ticket_id": t["ticket_id"], "title": t["title"], "severity": t["severity"], "verdict": t["verdict"], "kind": t["kind"],
+           "n": len(t["alert_ids"]), "escalate": t["escalation"]["escalate"], "report": t["ticket_id"] in d["reports"]} for t in d["tickets"]]
+    return {"loaded": True, "loaded_at": d["loaded_at"], "seconds": d["seconds"], "items": items, "tickets": tk,
+            "sources": LOG_SOURCES, "logs": S.get("defensa_logs") or []}
+
+
+@app.post("/api/defensa/logs")
+async def defensa_logs(request: __import__("fastapi").Request, src: str = "", name: str = ""):
+    """Logs nuevos que acompañen a las alertas (se añaden en memoria; el dataset original no se toca)."""
+    rp = S.get("replay")
+    if rp is not None and not rp.ready and not rp.error:
+        raise HTTPException(409, f"Espera unos segundos: el tiempo real aún se está preparando ({round(rp.progress * 100)} %)")
+    src = src or DEF.log_source(name) or ""
+    body = (await request.body()).decode("utf-8", "replace")
+    try:
+        with S["lock"]:
+            r = DEF.add_logs(S["ds"], src, body, name)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    S.setdefault("defensa_logs", []).append(r)
+    return r
+
+
+@app.post("/api/defensa")
+async def defensa_load(request: __import__("fastapi").Request):
+    body = (await request.body()).decode("utf-8", "replace")
+    try:
+        raw = DEF.parse(body)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    with S["lock"]:
+        _drop_defensa()  # antes de triar: si repiten IDs de una carga anterior, que no choquen
+        d = DEF.run(S["ds"], raw, {k: v for k, v in S["results"].items() if not v.get("defensa")})
+        DEF.save(raw)
+        _apply_defensa(d)
+    return defensa_get()
+
+
+@app.delete("/api/defensa")
+def defensa_clear():
+    with S["lock"]:
+        _drop_defensa()
+        DEF.clear()
+    return {"loaded": False}
+
+
 @app.get("/api/actions")
 def actions():
     rows = [json.loads(l) for l in open(ACTIONS_LOG, encoding="utf-8")] if os.path.exists(ACTIONS_LOG) else []
@@ -401,6 +503,9 @@ def _alert_item(aid, at):
 def llm_alert(body: dict = Body(...)):
     aid, at, short = body["alert_id"], body.get("at", "arrival"), bool(body.get("short"))
     key = f"alert|{aid}|{at}|{'short' if short else 'full'}"
+    dr = (S.get("defensa") or {}).get("results", {}).get(aid)
+    if dr is not None:  # alertas de la defensa: la clave lleva la huella del triaje, para no reutilizar notas de otra carga con el mismo ID
+        key += "|" + __import__("hashlib").sha1(json.dumps([dr["title"], dr["verdict"], dr["severity"], dr["summary"]], ensure_ascii=False).encode()).hexdigest()[:10]
     c = llm.cached(key)
     if c:
         def replay():

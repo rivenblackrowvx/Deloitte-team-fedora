@@ -29,3 +29,12 @@ El guion del modo demo está en `ui/demo.json`. Para cada paso se indica:
 - `seconds`: duración;
 - `say`: lo que dice el ponente;
 - `do`: lo que hace la pantalla. Puede ser `view`, `ticket_of` (alerta), `report_of`, `live`, `approve` o `slide`, y opcionalmente `highlight` con un selector CSS.
+
+## Alertas de la defensa
+| Endpoint | Qué hace |
+|---|---|
+| `GET /api/defensa` | `{loaded:false, sources[], logs[]}` si no hay nada cargado. Si lo hay: `{loaded, loaded_at, seconds, items[], tickets[], sources[], logs[]}`. Cada item lleva `alert_id` (con `-DEF` si el ID ya existía en el dataset), `original_id, order, rule_id, rule_name, created_at, title, verdict, confidence, severity, escalate, escalate_to, ticket_id (TKT-DEF-xx), related[] ({ticket_id, keys[]}), dataset_twin, triage_ms, injection, questions[]` |
+| `POST /api/defensa` | Cuerpo: el fichero tal cual (JSONL, lista JSON u `{alerts:[...]}`). Tría, agrupa, relaciona con lo conocido y guarda en `out/defensa/`. Sustituye la carga anterior. 400 con el motivo si el formato no es válido |
+| `POST /api/defensa/logs?name=edr_events.jsonl` (o `?src=edr_events`) | Cuerpo: logs nuevos (JSONL o CSV con cabecera). Devuelve `{src, rows, added, duplicated}`. Primero los logs y después las alertas |
+| `DELETE /api/defensa` | Quita las alertas de la defensa y los logs guardados. Los eventos ya cargados siguen en memoria hasta que reinicies |
+

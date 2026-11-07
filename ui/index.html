@@ -425,6 +425,22 @@ table.log td{padding:8px 10px;border-bottom:1px solid var(--mist);vertical-align
 .dgrid .att{padding:12px 0}.dgrid .att .ttl{font-size:13.5px;-webkit-line-clamp:3}.dgrid .att .why{font-size:12.5px}
 .nextc .k{font-size:12px}.nextc .t{font-size:18px}
 
+
+/* ---------- defensa */
+.drop{border:2px dashed var(--ink);border-radius:12px;padding:38px;text-align:center;cursor:pointer;transition:background .2s}
+.drop:hover,.drop.over{background:var(--mist)}
+.drop b{display:block;font-stretch:125%;font-size:22px;margin-bottom:6px}
+.defsum{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:14px 0 18px}
+.defsum>div{border:1px solid var(--rule);border-radius:10px;padding:12px 14px}.defsum b{display:block;font-stretch:125%;font-size:26px}.defsum span{font-size:12px;color:var(--graphite)}
+.defsum .hot{background:var(--ink);color:var(--paper);border-color:var(--ink)}.defsum .hot span{color:#d9d9d9}
+table.def{width:100%;border-collapse:collapse;font-size:13px}
+table.def th{text-align:left;font-weight:600;color:var(--graphite);padding:8px;border-bottom:1px solid var(--ink)}
+table.def td{padding:10px 8px;border-bottom:1px solid var(--fog);vertical-align:top}
+table.def tr.cur td{background:var(--mist)}table.def tr{cursor:pointer}table.def tr:hover td{background:var(--mist)}
+.defnote{font-size:12.5px;color:var(--graphite);margin-top:6px}
+#defbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--paper);border-radius:10px;padding:10px 16px;display:none;gap:12px;align-items:center;z-index:45;font-size:13px}
+#defbar.on{display:flex}#defbar .btn{border-color:var(--paper);background:var(--ink);color:var(--paper)}#defbar .btn.solid{background:var(--paper);color:var(--ink)}
+
 /* ---------- demo */
 #demobar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(1040px,92vw);z-index:40;display:none;background:var(--ink);color:var(--paper);border-radius:10px;padding:12px 18px 14px;box-shadow:0 14px 40px rgba(0,0,0,.35)}
 body.demo #demobar{display:block}
@@ -452,6 +468,7 @@ body.sync *{animation:none!important;transition:none!important}
 </header>
 <nav class="rail" aria-label="Secciones">
   <button data-v="overview" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Panel</button>
+  <button data-v="defensa"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>Defensa</button>
   <button data-v="realtime"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Tiempo real</button>
   <button data-v="queue"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Cola</button>
   <button data-v="investigation"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="14" r="2"/><path d="M7 11l3-4M14 7l4 5"/></svg>Investigar</button>
@@ -475,6 +492,7 @@ body.sync *{animation:none!important;transition:none!important}
       </div>
     </div>
   </section>
+  <section class="view" id="v-defensa"><div class="scroll" style="padding:22px 26px 80px" id="defbox"></div></section>
   <section class="view" id="v-realtime">
     <div class="rt-bar">
       <div class="rt-ctl"><button class="rbtn" id="rt-reset" title="Volver al principio">⏮</button><button class="rbtn big" id="rt-play" title="Reproducir o pausar (espacio)">▶</button><button class="rbtn" id="rt-step" title="Ir a la siguiente alerta y parar">⏭</button>
@@ -509,7 +527,7 @@ body.sync *{animation:none!important;transition:none!important}
   <section class="view" id="v-simulator">
     <div class="col"><div class="qfilters"><div class="seg" id="simtabs"><button data-t="scen" class="on">Escenarios</button><button data-t="search">Buscar</button><button data-t="val">Validar</button></div></div><div class="scroll" id="simsrc"></div></div>
     <div class="col"><div class="simbar" id="simbar"></div><div class="scroll detail" id="simmain"><div class="empty">Elige un ataque real, busca alertas en la base de datos o valida a la IA contra lo que decidiría un analista.</div></div></div>
-    <div class="col verdictcol"><div class="wh" style="padding:16px 18px 0"><h4>Vigía, la IA local</h4><span class="tag" id="vigst">…</span></div><div class="scroll ctx" id="simai"><p class="muted small">Cuando simules un caso, Vigía lo explica en lenguaje natural. Corre en local con Ollama: sin claves y sin que los datos salgan del equipo.</p></div></div>
+    <div class="col verdictcol"><div class="wh" style="padding:16px 18px 0"><h4>Vigía, la IA del SOC</h4><span class="tag" id="vigst">…</span></div><div class="scroll ctx" id="simai"><p class="muted small">Cuando simules un caso, Vigía lo explica en lenguaje natural. Usa el LLM de la UAB o un modelo local en Ollama, según el selector de arriba.</p></div></div>
   </section>
   <section class="view" id="v-live">
     <div class="col"><div class="paste"><h4 style="margin:0">Investigar una alerta nueva</h4><textarea id="ta" placeholder="Pega una alerta en JSON, una lista o JSONL"></textarea><div style="display:flex;gap:8px;align-items:center"><button class="btn solid" id="go">Investigar</button><label class="btn ghost" style="display:inline-flex;align-items:center">Cargar fichero<input type="file" id="file" accept=".json,.jsonl" hidden></label></div></div><div class="scroll" id="samples"></div></div>
@@ -524,6 +542,7 @@ body.sync *{animation:none!important;transition:none!important}
 <aside class="sheet" id="sheet"><div class="sheet-h" id="sheeth"></div><div class="sheet-b" id="sheetb"></div></aside>
 <div id="slide"></div>
 <div id="demobar"></div>
+<div id="defbar"></div>
 <script src="app.js"></script>
 </body>
 </html>

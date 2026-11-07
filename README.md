@@ -177,6 +177,28 @@ En Windows, cambia `../.venv/bin/python` por `..\.venv\Scripts\python.exe`.
 - **La tipografía se ve distinta:** se carga de Google Fonts. Sin internet usa la fuente del sistema; todo funciona igual.
 - **Repetir la demo desde cero:** el modo demo borra solo las aprobaciones de la pasada anterior. También puedes pedirlo con `curl -X POST localhost:8080/api/demo/reset`.
 
+## Día de la defensa: cargar las alertas que nos den
+1. Arranca como siempre (`./run.sh` o `.\run.ps1`) y abre http://localhost:8080.
+2. Ve a la pestaña **Defensa** (segundo botón de la izquierda).
+3. Suelta el fichero de alertas en el recuadro, o haz clic para elegirlo. También puedes pegar el texto.
+   - Sirve JSONL (una alerta por línea, como `alertas.jsonl`), una lista JSON o `{"alerts": [...]}`.
+   - Si además dan **logs nuevos**, suéltalos a la vez que las alertas. Cada fichero debe llamarse como su fuente: `edr_events.jsonl`, `proxy.csv`, `idp_signins_nuevos.jsonl`… Se añaden en memoria y los ficheros del dataset no se tocan. Los eventos repetidos (mismo `event_id`) se ignoran.
+4. En un segundo verás cada alerta con:
+   - lo que concluye la IA, el veredicto, la criticidad y si sube al N2;
+   - el ticket en que la agrupa y su relación con los incidentes que ya conocemos (por las entidades o IOCs que comparten);
+   - si la alerta ya estaba en el dataset, con qué ticket se trió allí.
+5. Para enseñarlo al jurado, usa **Presentar una a una**. Abre la investigación de cada alerta con su traza y pide la nota de Vigía. Teclas: → siguiente, ← anterior, Esc salir. Clic en una fila para abrir esa alerta; clic en un ticket para verlo en la cola.
+6. **Cargar otras** quita las alertas de la defensa. El resto de la web no cambia en ningún momento.
+
+Las alertas cargadas se guardan en `out/defensa/` (fuera de git), así que siguen ahí aunque reinicies la web.
+
+Si la web falla, hay un plan B por terminal: tría, agrupa e imprime el resumen, y la próxima vez que arranques la web ya aparecen en la pestaña.
+```bash
+../.venv/bin/python -m soc.defensa alertas_defensa.jsonl                    # solo alertas
+../.venv/bin/python -m soc.defensa alertas_defensa.jsonl edr_events.jsonl   # con logs nuevos
+```
+Por API: `curl -X POST --data-binary @alertas_defensa.jsonl localhost:8080/api/defensa` (más detalles en `docs/API.md`).
+
 ## La interfaz
 Pantalla completa, en blanco y negro. **El negro significa "aquí tiene que mirar una persona"** y el gris significa "lo ha resuelto la IA".
 
@@ -191,6 +213,7 @@ La trama también marca lo que ninguna regla detectó.
 
 | Vista | Para qué |
 |---|---|
+| Defensa | Carga las alertas nuevas del día de la defensa (y sus logs, si los hay) y las presenta una a una, con su relación con lo que ya conocemos. Ver «Día de la defensa» |
 | Tiempo real | Reproduce los 814.471 logs y las 11.061 alertas en orden cronológico, de 3 días/s a tiempo real. **La IA solo ve el pasado**: cada alerta se tría al llegar, con lo ocurrido hasta ese segundo, y se reevalúa cuando llega evidencia nueva. Se puede pausar en cualquier alerta, ir alerta a alerta, saltar en la línea temporal y parar automáticamente (algo que sube al N2, una crítica, un cambio de criterio, una regla o un usuario). Muestra el caudal de logs por fuente, cómo trabaja la IA cada alerta, su criticidad, los incidentes que se van formando y las notas de Vigía |
 | Panel (dashboard) | «Siguiente por prioridad real» con botón para atenderlo, **modo de la IA** (Auto / Asistido / Manual, con efecto real: en Auto la IA ejecuta sola lo que la política permite al N1; en Manual no cierra nada), estado de la IA generativa (latencia y plan B), 12 KPIs (abiertos, críticos, esperando aprobación, escalados, cerradas por la IA, % automático, % falsos positivos, ms de triaje, ritmo, acuerdo IA–analista, acciones, totales), el embudo, «Necesita tu atención», alertas por día, abiertos por severidad, tiempo de triaje frente al SLA, qué decide la IA, incidentes correlados con «Investigar» y qué hace la IA con cada regla |
 | Seguimiento | Cada caso, fase a fase (recepción, comprensión, contexto, enriquecimiento, correlación, veredicto, decisión, contención, investigación y cierre). Muestra qué se ha comprobado, qué falta y si espera a una persona o sigue solo. Al abrir un caso, cada fase con sus comprobaciones, las aprobaciones pendientes y Vigía |
@@ -203,8 +226,8 @@ La trama también marca lo que ninguna regla detectó.
 
 Modo demo: botón «Modo demo» o tecla `d`. El guion está en `ui/demo.json`. Teclas: → / espacio para avanzar, ← para volver, P para pausar, N para ocultar las notas, Esc para salir.
 
-## Vigía, la IA generativa local (Ollama)
-Analiza cada caso, redacta para el N2, explica las simulaciones y responde preguntas sobre el caso. No hace falta ninguna clave y los datos no salen del equipo.
+## Vigía, la IA generativa (LLM de la UAB u Ollama en local)
+Analiza cada caso, redacta para el N2, explica las simulaciones y responde preguntas sobre el caso. Se elige arriba a la derecha: el LLM de la UAB (necesita el `.env` del paso 5A) o un modelo local en Ollama, sin claves y sin que los datos salgan del equipo. Si la API falla, pasa sola al modelo local.
 - El system prompt (`soc/llm.py`) le da el contexto de Tarvia: negocio, joyas de la corona, reglas internas, matriz de severidad, criterios de escalado, quién aprueba cada acción y SLA.
 - Lo que viene de alertas y logs le llega marcado como dato no confiable.
 - El veredicto lo fija el motor auditable. Vigía puede discrepar y argumentarlo, y entonces el caso queda para una persona.

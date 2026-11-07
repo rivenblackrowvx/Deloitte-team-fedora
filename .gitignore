@@ -9,3 +9,5 @@ out/actions_log.jsonl*
 out/human_decisions.jsonl*
 out/analyst_labels.jsonl
 *.bak
+out/defensa/
+out/server.log

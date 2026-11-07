@@ -23,7 +23,9 @@ const S = { view: "overview", tickets: [], sel: null, f: { kind: "", q: "", esc:
 function toast(m) { const d = document.createElement("div"); d.className = "toast"; d.textContent = m; document.body.append(d); setTimeout(() => d.remove(), 3600); }
 
 // ------------------------------------------------------------------------------------------- vistas
+const VIEWS = ["overview", "realtime", "queue", "investigation", "tracking", "simulator", "live", "actions", "defensa"];
 function setView(v) {
+  if (!VIEWS.includes(v)) v = "overview";  // un parámetro desconocido nunca deja la pantalla en blanco
   S.view = v;
   $$(".rail button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   $$(".view").forEach(x => x.classList.toggle("on", x.id === "v-" + v));
@@ -33,6 +35,7 @@ function setView(v) {
   if (v === "investigation") return loadIncidents();
   if (v === "live") return loadLive();
   if (v === "tracking") return loadTracking();
+  if (v === "defensa") return loadDefensa();
   if (v === "realtime") return RT.open();
   if (v === "simulator") return loadSimulator();
   if (v === "actions") return loadLog();
@@ -489,10 +492,11 @@ async function streamText(url, opts, onText) {
   for (;;) { const { done, value } = await rd.read(); if (done) break; txt += dec.decode(value, { stream: true }); onText(txt, r.headers.get("X-Cached")); }
   return txt;
 }
+const llmLabel = st => !st.available ? (st.mode === "api" ? "IA generativa no disponible" : "Ollama apagado") : st.mode === "api" ? st.model.replace("api:", "") + " · LLM de la UAB" : st.model + " en Ollama";
 async function llmStatus() { if (!S.llm || Date.now() - S.llmAt > 15000) { S.llm = await api("/api/llm/status").catch(() => ({ available: false, reason: "Sin conexión con el servidor" })); S.llmAt = Date.now(); } return S.llm; }
 async function vigia(box, tid) {
   const st = await llmStatus();
-  box.innerHTML = `<div class="wh"><h4>Vigía, la IA local</h4><span class="tag">${st.available ? esc(st.model) + " en Ollama" : "Ollama apagado"}</span></div>
+  box.innerHTML = `<div class="wh"><h4>Vigía, la IA del SOC</h4><span class="tag">${esc(llmLabel(st))}</span></div>
     <div class="vigout" id="vo-${tid}">${st.available ? `<button class="btn solid" data-an>Analizar el caso</button> <span class="small muted">Lee el caso completo y explica qué ha pasado, qué hacer y si está de acuerdo con el motor.</span>` : `<p class="small">${esc(st.reason)}</p>`}</div>
     <div><div id="vm-${tid}"></div><div class="vigchat"><input placeholder="Pregunta a Vigía sobre este caso" ${st.available ? "" : "disabled"}><button class="btn" ${st.available ? "" : "disabled"}>Preguntar</button></div></div>`;
   const out = $(`#vo-${tid}`, box), msgs = $(`#vm-${tid}`, box), inp = $(".vigchat input", box), hist = [];
@@ -547,7 +551,7 @@ async function openTracking(tid, stay) {
 
 // ------------------------------------------------------------------------------------------- simulador
 async function loadSimulator() {
-  const st = await llmStatus(); $("#vigst").textContent = st.available ? st.model + " en Ollama" : "Ollama apagado";
+  const st = await llmStatus(); $("#vigst").textContent = llmLabel(st);
   if (!S.scen) [S.scen, S.muts] = await Promise.all([api("/api/sim/scenarios"), api("/api/sim/mutations")]);
   $$("#simtabs button").forEach(b => b.onclick = () => { $$("#simtabs button").forEach(x => x.classList.toggle("on", x === b)); simTab(b.dataset.t); });
   simTab($("#simtabs .on").dataset.t);
@@ -671,7 +675,7 @@ const RT = {
       window.addEventListener("resize", () => { if (S.view === "realtime") this.drawScrub(); });
       this.renderBps();
     }
-    const st = await llmStatus(); $("#rt-llm").textContent = st.available ? st.model + (st.mode === "api" ? " (API)" : " en Ollama") : "IA generativa apagada";
+    const st = await llmStatus(); $("#rt-llm").textContent = llmLabel(st);
     this.drawScrub(); this.render(true);
   },
   prep() {
@@ -830,6 +834,72 @@ const RT = {
 };
 document.addEventListener("keydown", e => { if (S.view !== "realtime" || Demo.on || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return; if (e.key === " ") { e.preventDefault(); RT.toggle(); } if (e.key === "ArrowRight") RT.step(); });
 
+
+// ------------------------------------------------------------------------------------------- alertas de la defensa
+async function loadDefensa() {
+  const d = await api("/api/defensa"); S.def = d; const box = $("#defbox");
+  if (!d.loaded) {
+    box.innerHTML = `<h2 class="vt">Alertas de la defensa</h2><p class="dim" style="margin:4px 0 16px">Cuando os den el set de alertas, suéltalo aquí. La IA las tría, las agrupa y las relaciona con lo que ya conocemos en un segundo.</p>
+      <label class="drop" id="drop"><b>Suelta aquí el fichero de alertas</b><span class="dim">o haz clic para elegirlo (JSON o JSONL, como alertas.jsonl). Si traen logs nuevos, suéltalos a la vez con su nombre de fuente: edr_events.jsonl, proxy.csv…</span><input type="file" id="deffile" accept=".json,.jsonl,.txt,.csv" multiple hidden></label>
+      <p class="small dim" style="margin:16px 0 6px">O pega el contenido:</p><textarea id="deftxt" style="width:100%;height:160px;border:1px solid var(--rule);border-radius:8px;padding:10px;font:12px var(--mono)" placeholder='{"alert_id": "...", "rule_id": "UC-...", ...}'></textarea>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><button class="btn solid" id="defgo">Cargar e investigar</button><span class="small muted">Plan B por terminal: <span class="mono">../.venv/bin/python -m soc.defensa alertas.jsonl</span> y reinicia la web.</span></div>`;
+    const srcOf = name => { const n = name.toLowerCase(); if (n.startsWith("alert")) return null; const h = d.sources.filter(x => n === x || [".", "_", "-"].some(c => n.startsWith(x + c))); return h.sort((a, b) => b.length - a.length)[0] || null; };
+    const send = async text => { try { toast("Investigando las alertas…"); await api("/api/defensa", { method: "POST", body: text }); S.wfCounts = null; toast("Alertas de la defensa cargadas"); loadDefensa(); } catch (e) { toast("No se han podido cargar las alertas: " + e.message); } };
+    const sendFiles = async files => {
+      files = [...files]; const logs = files.filter(f => srcOf(f.name)), al = files.filter(f => !srcOf(f.name));
+      if (al.length !== 1) return toast(al.length ? "Suelta un solo fichero de alertas (los de logs pueden ir varios)." : "Falta el fichero de alertas: los logs solos no se investigan.");
+      for (const f of logs) {
+        try { const r = await api(`/api/defensa/logs?name=${encodeURIComponent(f.name)}`, { method: "POST", body: await f.text() }); toast(`${f.name}: ${nf(r.added)} eventos nuevos en ${r.src}`); }
+        catch (e) { return toast(`No se han podido añadir los logs de ${f.name}: ${e.message}`); }
+      }
+      send(await al[0].text());
+    };
+    const drop = $("#drop");
+    ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", e => { if (e.dataTransfer.files.length) sendFiles(e.dataTransfer.files); });
+    $("#deffile").onchange = e => { if (e.target.files.length) sendFiles(e.target.files); };
+    $("#defgo").onclick = () => { const t = $("#deftxt").value.trim(); if (!t) return toast("Pega primero las alertas."); send(t); };
+    return;
+  }
+  const it = d.items, cnt = v => it.filter(x => x.verdict === v).length, esc_ = it.filter(x => x.escalate).length;
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:end;gap:16px"><div><h2 class="vt">Alertas de la defensa</h2><p class="dim small" style="margin-top:4px">${it.length} alertas cargadas el ${esc(new Date(d.loaded_at).toLocaleString("es-ES"))} e investigadas en ${Math.round(d.seconds * 1000)} ms. Agrupadas en ${d.tickets.length} ticket${d.tickets.length > 1 ? "s" : ""}.${(lg => lg.length ? " Logs nuevos añadidos: " + lg.map(([k, v]) => `${nf(v)} de ${esc(k)}`).join(", ") + "." : "")(Object.entries(d.logs.reduce((m, l) => (m[l.src] = (m[l.src] || 0) + l.added, m), {})).filter(([, v]) => v))}</p></div>
+      <div style="display:flex;gap:8px"><button class="btn solid" id="defplay">Presentar una a una</button><button class="btn" id="defnotes">Pedir a Vigía una nota de cada una</button><button class="btn ghost" id="defclr">Cargar otras</button></div></div>
+    <div class="defsum"><div class="${esc_ ? "hot" : ""}"><b>${esc_}</b><span>suben al N2</span></div><div><b>${cnt("true_positive")}</b><span>verdaderos positivos</span></div><div><b>${cnt("benign_true_positive")}</b><span>actividad autorizada</span></div><div><b>${cnt("false_positive")}</b><span>falsos positivos</span></div><div><b>${cnt("needs_more_info")}</b><span>falta información (decide una persona)</span></div></div>
+    <table class="def"><thead><tr><th>#</th><th>Alerta</th><th>Lo que concluye la IA</th><th>Veredicto</th><th>Criticidad</th><th>Decisión</th><th>Ticket y relación con lo conocido</th></tr></thead><tbody>
+    ${it.map((x, i) => `<tr data-i="${i}"><td>${x.order}</td><td><span class="mono">${esc(x.original_id)}</span><div class="small muted">${esc(x.rule_name || x.rule_id)} · ${when(x.created_at)}</div></td>
+      <td><b style="font-weight:600">${esc(x.title)}</b>${x.injection ? `<div class="small"><span class="tag line">Intento de manipular a la IA</span></div>` : ""}${x.dataset_twin ? `<div class="small muted">Ya estaba en el dataset: la IA la había triado igual en ${esc(x.dataset_twin.ticket_id)}${x.dataset_twin.verdict !== x.verdict || x.dataset_twin.severity !== x.severity ? ` (allí ${VERD[x.dataset_twin.verdict]}, ${SEVW[x.dataset_twin.severity]})` : ""}.</div>` : ""}${x.questions.length ? `<div class="small muted">Pendiente: ${esc(x.questions[0])}</div>` : ""}<div class="defnote" id="dn-${i}"></div></td>
+      <td>${VERD[x.verdict]}<div class="small muted">${Math.round(x.confidence * 100)} %</div></td><td>${sv(x.severity)} ${SEVW[x.severity]}</td>
+      <td>${x.escalate ? `<span class="tag ink">Sube al N2</span>` : `<span class="tag">Lo resuelve la IA</span>`}</td>
+      <td><button class="tag" data-tk="${esc(x.ticket_id || "")}">${esc(x.ticket_id || "")}</button>${x.related.length ? `<div class="small" style="margin-top:4px">Relacionada con ${x.related.map(r => `<button class="tag line" data-tk="${esc(r.ticket_id)}">${esc(r.ticket_id)}</button>`).join(" ")}<div class="muted">${esc(x.related[0].keys.join(", "))}</div></div>` : ""}</td></tr>`).join("")}</tbody></table>`;
+  $$("table.def tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("[data-tk]")) return; DefP.go(+tr.dataset.i, true); });
+  $$("[data-tk]").forEach(b => b.onclick = e => { e.stopPropagation(); const t = b.dataset.tk; if (t) openTicketInQueue(t); });
+  $("#defplay").onclick = () => DefP.start();
+  if (QS.has("defp")) DefP.go(+QS.get("defp") || 0, !(DefP.on = true));
+  $("#defnotes").onclick = async () => { for (let i = 0; i < it.length; i++) await defNote(i); };
+  $("#defclr").onclick = async () => { if (!confirm("¿Quitar estas alertas de la defensa para cargar otras?")) return; await api("/api/defensa", { method: "DELETE" }); S.wfCounts = null; loadDefensa(); };
+}
+async function defNote(i) {
+  const x = S.def.items[i], el = $("#dn-" + i); if (!el) return; el.innerHTML = `<span class="cur"></span>`;
+  try { const t = await streamText("/api/llm/alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ alert_id: x.alert_id, at: "final", short: true }) }, y => { el.innerHTML = "Vigía: " + md(y) + `<span class="cur"></span>`; }); el.innerHTML = "Vigía: " + md(t); }
+  catch (e) { el.textContent = "Vigía no disponible: " + e.message; }
+}
+const DefP = {
+  i: 0, on: false,
+  start() { this.on = true; this.go(0); },
+  async go(i, single) {
+    const it = S.def.items; this.i = Math.max(0, Math.min(it.length - 1, i));
+    $$("table.def tbody tr").forEach(tr => tr.classList.toggle("cur", +tr.dataset.i === this.i));
+    const bar = $("#defbar");
+    if (this.on && !single) { bar.innerHTML = `<b>Alerta ${this.i + 1} de ${it.length}</b><span>${esc(it[this.i].original_id)}</span><button class="btn" id="dbprev">Anterior</button><button class="btn solid" id="dbnext">${this.i < it.length - 1 ? "Siguiente (→)" : "Terminar"}</button><button class="btn" id="dbexit">Salir (Esc)</button>`;
+      bar.classList.add("on"); $("#dbprev").onclick = () => this.go(this.i - 1); $("#dbnext").onclick = () => this.i < it.length - 1 ? this.go(this.i + 1) : this.stop(); $("#dbexit").onclick = () => this.stop(); }
+    openAlert(it[this.i].alert_id);
+    if (!$("#dn-" + this.i).textContent) defNote(this.i);
+  },
+  stop() { this.on = false; $("#defbar").classList.remove("on"); closeSheet(); },
+};
+document.addEventListener("keydown", e => { if (!DefP.on || S.view !== "defensa" || ["INPUT", "TEXTAREA"].includes(e.target.tagName)) return; if (e.key === "ArrowRight") DefP.i < S.def.items.length - 1 ? DefP.go(DefP.i + 1) : DefP.stop(); if (e.key === "ArrowLeft") DefP.go(DefP.i - 1); if (e.key === "Escape") DefP.stop(); });
+
 // ------------------------------------------------------------------------------------------- modo demo
 const Demo = { on: false, i: -1, steps: [], cfg: null, t0: 0, st0: 0, paused: false, notes: true, timer: null, gen: 0 };
 async function ticketOf(aid) { return (await api("/api/alerts/" + aid)).ticket_id; }
@@ -842,6 +912,7 @@ async function demoDo(d, gen) {
   if (d.type === "report_of") await openIncident(await ticketOf(d.alert));
   if (d.type === "alert") await openAlert(d.alert);
   if (d.type === "tracking") await openTracking(await ticketOf(d.alert));
+  if (d.type === "defensa") { await setView("defensa"); if (S.def && S.def.loaded) DefP.start(); }
   if (d.type === "realtime") { await setView("realtime"); await RT.open(); RT.seek(Date.parse(d.from) / 1000); RT.speed = d.speed || 3600; $("#rt-speed").value = String(RT.speed); RT.bps = new Set(d.pause_on || ["escalate"]); RT.renderBps(); if (gen === Demo.gen) RT.play(); }
   if (d.type === "simulate") { await setView("simulator"); simSet([d.alert], d.title || "Simulación", d.mutation); }
   if (d.type === "live") { await setView("live"); const a = (await api("/api/alerts/" + d.alert)).raw_alert; $("#ta").value = JSON.stringify(a, null, 1); await sleep(700); if (gen === Demo.gen) runLive(); }
