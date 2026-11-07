@@ -579,11 +579,6 @@
   "model": "api:ornith",
   "at": "2026-11-07 17:07"
  },
- "api:ornith|alert|ALR-20261026-011892|arrival|short": {
-  "text": "WMS01 generó tráfico DNS saliente a cdn-wms-metrics.example, coherente con el escaneo de Nessus01 los miércoles, sin ejecución ni acceso confirmado; la criticidad Alta del activo y el +1 por acceso lo elevan a high. Falta confirmar que el tráfico corresponde al escaneo programado. ACUERDO: no.",
-  "model": "api:ornith",
-  "at": "2026-11-07 17:07"
- },
  "api:ornith|alert|ALR-20261028-011882|arrival|short": {
   "text": "Logisoft entró por VPN con sus credenciales desde LT de madrugada contra WMS01, fuera del horario 8-18 h aprobado, lo que confirma acceso real y no es un flujo autorizado. Es true_positive medium por ejecución confirmada sobre un activo de criticidad alta. ACUERDO: sí",
   "model": "api:ornith",

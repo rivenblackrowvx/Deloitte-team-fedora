@@ -12,3 +12,5 @@ out/analyst_labels.jsonl
 out/defensa/
 out/server.log
 out/archivo/
+out/llm_cache.local.json
+out/vigia_desacuerdos.jsonl

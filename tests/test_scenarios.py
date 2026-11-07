@@ -122,8 +122,15 @@ def main():
     r = engine.triage(a, Toolkit(ds)).to_dict()
     if r["verdict"] != TP or not r["escalation"]["escalate"]:
         fails.append(f"una OT-001 desde WMS01 comprometido con RDP sale {r['verdict']}")
+    # Si Vigía discrepa del motor, el caso pasa a una persona (aunque la IA lo hubiera cerrado)
+    from soc import workflow as WF
+    closed = next(t for t in tickets if t["kind"] == "batch" and not t["escalation"]["escalate"])
+    w0 = WF.build(closed, results, None)
+    w1 = WF.build({**closed, "vigia_disagrees": {"timestamp": "2026-11-08T00:00:00Z", "why": "no, prueba"}}, results, None)
+    if w0["needs_human"] or not w1["needs_human"] or "Vigía discrepa" not in w1["next_step"]:
+        fails.append("una discrepancia de Vigía debería pasar el caso a una persona")
     h = metrics["headline"]
-    print(f"{len(EXPECTED)} veredictos, {len(SAME_TICKET)} agrupaciones, {len(BY_RULE_NOISE)} reglas de ruido y 6 criterios de política comprobados · "
+    print(f"{len(EXPECTED)} veredictos, {len(SAME_TICKET)} agrupaciones, {len(BY_RULE_NOISE)} reglas de ruido y 7 criterios de política comprobados · "
           f"{h['alertas']} alertas → {h['tickets']} tickets ({h['tickets_escalados']} escalados) en {h['segundos_total']} s")
     if fails:
         print("FALLOS:\n  " + "\n  ".join(fails))

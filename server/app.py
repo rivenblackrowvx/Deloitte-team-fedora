@@ -70,6 +70,12 @@ def _load():
             t = S["by_ticket"].get(rec.get("ticket_id"))
             if t is not None:
                 t.setdefault("human_decisions", []).append(rec)
+    if os.path.exists(VIGIA_LOG):
+        for l in open(VIGIA_LOG, encoding="utf-8"):
+            rec = json.loads(l)
+            t = S["by_ticket"].get(rec.get("ticket_id"))
+            if t is not None:
+                t["vigia_disagrees"] = None if rec.get("agree") else rec
     n = _reconcile_mock()
     if n:
         print(f"[auditoría] {n} acción(es) ejecutadas en la API simulada recuperadas en el registro")
@@ -550,7 +556,30 @@ def llm_status():
     return _cached_status("llm", llm.available)
 
 
-def _stream_text(gen, tid=None, save=False):
+def _cached_resp(c):
+    """Texto guardado: se entrega entero y se dice que está guardado (fecha y modelo), no se simula que se genera."""
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse(c["text"], headers={"X-Cached": f"{c.get('at', '')}, {c.get('model', '')}"})
+
+
+VIGIA_LOG = os.path.join(OUT, "vigia_desacuerdos.jsonl")
+
+
+def _vigia_check(ticket_id, text, source):
+    """Si Vigía discrepa del motor («ACUERDO: no»), el caso pasa a una persona; si vuelve a estar de acuerdo, se levanta."""
+    t = S["by_ticket"].get(ticket_id)
+    ag = llm.agreement(text or "")
+    if t is None or ag is None:
+        return
+    line = next((l.strip() for l in reversed(text.strip().splitlines()) if l.strip().lower().startswith("acuerdo")), "")
+    rec = {"timestamp": T.iso(dt.datetime.now(T.UTC)), "ticket_id": ticket_id, "agree": bool(ag), "model": llm.current_model(), "source": source,
+           "why": line.split(":", 1)[-1].strip(" .")[:300]}
+    with open(VIGIA_LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    t["vigia_disagrees"] = None if ag else rec
+
+
+def _stream_text(gen, tid=None, save=False, on_done=None):
     def run():
         buf = []
         try:
@@ -558,10 +587,12 @@ def _stream_text(gen, tid=None, save=False):
                 buf.append(ch)
                 yield ch
         except Exception as ex:
-            yield f"\n\n[La IA local no ha podido responder: {type(ex).__name__}. ¿Está Ollama arrancado?]"
+            yield f"\n\n[La IA no ha podido responder: {type(ex).__name__}. Comprueba la API de la UAB o que Ollama esté arrancado.]"
             return
         if save and tid and buf:
             llm.store(tid, "".join(buf))
+        if on_done and buf:
+            on_done("".join(buf))
     return StreamingResponse(run(), media_type="text/plain; charset=utf-8")
 
 
@@ -571,16 +602,10 @@ def llm_analyze(tid: str, cached: bool = False, refresh: bool = True):
     t, ctx = _case(tid)
     c = llm.cached(tid) if cached else None
     if c:
-        import time as _t
-
-        def replay():
-            for i in range(0, len(c["text"]), 24):
-                yield c["text"][i:i + 24]
-                _t.sleep(0.012)
-        return StreamingResponse(replay(), media_type="text/plain; charset=utf-8", headers={"X-Cached": c["at"]})
+        return _cached_resp(c)
     if not llm.available()["available"]:
         raise HTTPException(503, llm.available()["reason"])
-    return _stream_text(llm.stream(llm.analyze_messages(ctx)), tid, save=True)
+    return _stream_text(llm.stream(llm.analyze_messages(ctx)), tid, save=True, on_done=lambda txt: _vigia_check(tid, txt, "análisis del caso"))
 
 
 @app.post("/api/llm/chat/{tid}")
@@ -597,13 +622,7 @@ def llm_sim(body: dict = Body(...)):
     key = "sim|" + item["alert_id"] + "|" + (item.get("mutation") or "")
     c = llm.cached(key)
     if c:
-        import time as _t
-
-        def replay():
-            for i in range(0, len(c["text"]), 24):
-                yield c["text"][i:i + 24]
-                _t.sleep(0.012)
-        return StreamingResponse(replay(), media_type="text/plain; charset=utf-8", headers={"X-Cached": c["at"]})
+        return _cached_resp(c)
     if not llm.available()["available"]:
         raise HTTPException(503, llm.available()["reason"])
     ctx = llm.sim_context(item)
@@ -642,10 +661,7 @@ def llm_alert(body: dict = Body(...)):
         key += "|" + __import__("hashlib").sha1(json.dumps([dr["title"], dr["verdict"], dr["severity"], dr["summary"]], ensure_ascii=False).encode()).hexdigest()[:10]
     c = llm.cached(key)
     if c:
-        def replay():
-            for i in range(0, len(c["text"]), 24):
-                yield c["text"][i:i + 24]
-        return StreamingResponse(replay(), media_type="text/plain; charset=utf-8", headers={"X-Cached": c["at"]})
+        return _cached_resp(c)
     if not _cached_status("llm", llm.available)["available"]:
         raise HTTPException(503, llm.available()["reason"])
     r = _alert_item(aid, at)
@@ -656,7 +672,8 @@ def llm_alert(body: dict = Body(...)):
         msgs = [{"role": "system", "content": llm.SYSTEM}, {"role": "user", "content": llm.note_context(item) + "\n\n" + llm.ALERT_NOTE}]
     else:
         msgs = [{"role": "system", "content": llm.SYSTEM}, {"role": "user", "content": llm.sim_context(item) + "\n\n" + llm.SIM_PROMPT}]
-    return _stream_text(llm.stream(msgs, num_predict=150 if short else None), key, save=True)
+    done = (lambda txt: _vigia_check(r.get("ticket_id"), txt, f"nota de {aid}")) if at == "final" else None
+    return _stream_text(llm.stream(msgs, num_predict=150 if short else None), key, save=True, on_done=done)
 
 
 # ------------------------------------------------------------------------------------------- reproducción en tiempo real

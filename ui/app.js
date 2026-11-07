@@ -279,6 +279,7 @@ async function openTicket(id) {
   $("#qdetail").innerHTML = `
     <div class="d-top">${sv(t.severity)}<span class="sevword">Severidad ${SEVW[t.severity].toLowerCase()}</span><span class="tag">${KIND[t.kind]}</span><span class="tag">${nf(t.alert_ids.length)} alerta${t.alert_ids.length > 1 ? "s" : ""}</span><span class="mono muted">${t.ticket_id}</span><span class="muted">${when(t.first_seen)}${t.first_seen !== t.last_seen ? " a " + when(t.last_seen) : ""}</span></div>
     <h2 class="d-title">${esc(t.title)}</h2>
+    ${t.vigia_disagrees ? `<div class="inj"><b>!</b><div>Vigía discrepa del motor${t.vigia_disagrees.why ? `: «${esc(t.vigia_disagrees.why)}»` : ""}. El caso queda para una persona hasta que alguien confirme o corrija el veredicto.</div></div>` : ""}
     ${t.injection && t.injection.length ? `<div class="inj"><b>!</b><div>Los datos contienen texto que intenta dar órdenes al sistema: <q>${esc(t.injection[0].excerpt.replace(/<[^>]+>/g, " ").slice(0, 200))}…</q><br>El sistema lo trata como dato, no lo obedece y lo cuenta como prueba de ataque.</div></div>` : ""}
     <div class="decide">
       <div class="ai"><h4>Lo que ha decidido la IA</h4>
@@ -524,19 +525,29 @@ async function streamText(url, opts, onText) {
   const r = await fetch(url, opts);
   if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail; } catch (e) { } throw new Error(m); }
   const rd = r.body.getReader(), dec = new TextDecoder(); let txt = "";
-  for (;;) { const { done, value } = await rd.read(); if (done) break; txt += dec.decode(value, { stream: true }); onText(txt, r.headers.get("X-Cached")); }
+  streamText.cached = r.headers.get("X-Cached");
+  for (;;) { const { done, value } = await rd.read(); if (done) break; txt += dec.decode(value, { stream: true }); onText(txt, streamText.cached); }
   return txt;
 }
+const savedLabel = c => c ? `<p class="small muted" style="margin-top:6px">Texto guardado (${esc(c)}): no se ha generado ahora.</p>` : "";
+const disagrees = t => /acuerdo:\s*no/i.test(t || "");
 const llmLabel = st => !st.available ? (st.mode === "api" ? "IA generativa no disponible" : "Ollama apagado") : st.mode === "api" ? st.model.replace("api:", "") + " · LLM de la UAB" : st.model + " en Ollama";
 async function llmStatus() { if (!S.llm || Date.now() - S.llmAt > 15000) { S.llm = await api("/api/llm/status").catch(() => ({ available: false, reason: "Sin conexión con el servidor" })); S.llmAt = Date.now(); } return S.llm; }
 async function vigia(box, tid) {
   const st = await llmStatus();
   box.innerHTML = `<div class="wh"><h4>Vigía, la IA del SOC</h4><span class="tag">${esc(llmLabel(st))}</span></div>
-    <div class="vigout" id="vo-${tid}">${st.available ? `<button class="btn solid" data-an>Analizar el caso</button> <span class="small muted">Lee el caso completo y explica qué ha pasado, qué hacer y si está de acuerdo con el motor.</span>` : `<p class="small">${esc(st.reason)}</p>`}</div>
+    <div class="vigout" id="vo-${tid}">${st.available ? `<button class="btn solid" data-an>Analizar el caso</button> <span class="small muted">Lee el caso completo y explica qué ha pasado, qué hacer y si está de acuerdo con el motor. Se genera ahora, en directo.</span>` : `<p class="small">${esc(st.reason)}</p><button class="btn" data-saved>Ver el último análisis guardado</button> <span class="small muted">Sin IA disponible no se genera nada nuevo; se enseña lo último que escribió, con su fecha.</span>`}</div>
     <div><div id="vm-${tid}"></div><div class="vigchat"><input placeholder="Pregunta a Vigía sobre este caso" ${st.available ? "" : "disabled"}><button class="btn" ${st.available ? "" : "disabled"}>Preguntar</button></div></div>`;
   const out = $(`#vo-${tid}`, box), msgs = $(`#vm-${tid}`, box), inp = $(".vigchat input", box), hist = [];
-  const run = async (refresh) => { out.innerHTML = `<p class="cur"></p>`; try { const t = await streamText(`/api/llm/analyze/${tid}`, {}, (x, cached) => { out.innerHTML = md(x) + `<span class="cur"></span>`; out.scrollTop = out.scrollHeight; }); out.innerHTML = md(t) + `<p class="small muted" style="margin-top:8px"><button class="tag" data-re>Volver a analizar</button></p>`; $("[data-re]", out).onclick = () => run(true); } catch (e) { out.innerHTML = `<p class="small">${esc(e.message)}</p>`; } };
-  const an = $("[data-an]", box); if (an) an.onclick = () => run(true);
+  const run = async (saved) => { out.innerHTML = `<p class="cur"></p>`;
+    try { const t = await streamText(`/api/llm/analyze/${tid}${saved ? "?cached=true" : ""}`, {}, x => { out.innerHTML = md(x) + `<span class="cur"></span>`; out.scrollTop = out.scrollHeight; });
+      if (saved && !streamText.cached) { out.innerHTML = `<p class="small">No hay ningún análisis guardado de este caso.</p>`; return; }
+      out.innerHTML = md(t) + savedLabel(streamText.cached) + (disagrees(t) && !streamText.cached ? `<p class="small"><b>Vigía discrepa del motor: el caso pasa a revisión de una persona.</b></p>` : "") + (saved ? "" : `<p class="small muted" style="margin-top:8px"><button class="tag" data-re>Volver a analizar</button></p>`);
+      if (disagrees(t) && !streamText.cached) { toast("Vigía discrepa del motor: el caso pasa a «Necesita tu atención»"); S.wfCounts = null; }
+      const re = $("[data-re]", out); if (re) re.onclick = () => run(false); }
+    catch (e) { out.innerHTML = `<p class="small">${esc(e.message)}</p>`; } };
+  const an = $("[data-an]", box); if (an) an.onclick = () => run(false);
+  const sv_ = $("[data-saved]", box); if (sv_) sv_.onclick = () => run(true);
   const askQ = async () => { const q = inp.value.trim(); if (!q) return; inp.value = ""; msgs.insertAdjacentHTML("beforeend", `<div class="msg u">${esc(q)}</div><div class="msg a"><span class="cur"></span></div>`); const a = msgs.lastElementChild;
     try { const t = await streamText(`/api/llm/chat/${tid}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ history: hist, question: q }) }, x => { a.innerHTML = md(x) + `<span class="cur"></span>`; msgs.scrollIntoView({ block: "end" }); }); a.innerHTML = md(t); hist.push({ role: "user", content: q }, { role: "assistant", content: t }); } catch (e) { a.textContent = e.message; } };
   $(".vigchat button", box).onclick = askQ; inp.onkeydown = e => { if (e.key === "Enter") askQ(); };
@@ -932,7 +943,7 @@ async function loadDefensa() {
 }
 async function vigNote(el, aid) {
   if (!el) return; el.innerHTML = `<span class="cur"></span>`;
-  try { const t = await streamText("/api/llm/alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ alert_id: aid, at: "final", short: true }) }, y => { el.innerHTML = "<b>Vigía:</b> " + md(y) + `<span class="cur"></span>`; }); el.innerHTML = "<b>Vigía:</b> " + md(t); }
+  try { const t = await streamText("/api/llm/alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ alert_id: aid, at: "final", short: true }) }, y => { el.innerHTML = "<b>Vigía:</b> " + md(y) + `<span class="cur"></span>`; }); el.innerHTML = "<b>Vigía:</b> " + md(t) + savedLabel(streamText.cached); }
   catch (e) { el.innerHTML = `<span class="muted">Vigía no está disponible ahora (${esc(e.message)}). El triaje no depende de él.</span>`; }
 }
 const defNote = i => vigNote($("#dn-" + i), S.def.items[i].alert_id);
@@ -1133,7 +1144,7 @@ async function demoDo(d, gen) {
   if (d.type === "priority") { S.f = { kind: "", q: "", esc: false, min: d.min || 0 }; $("#gsearch").value = ""; S.sel = null; if (S.view !== "queue") await setView("queue"); else await loadQueue(); }
   if (d.type === "llm") {
     await openTracking(await ticketOf(d.alert)); await sleep(700); if (gen !== Demo.gen) return;
-    const b = $("#v-tracking [data-an]"); if (b) { b.scrollIntoView({ block: "center", behavior: "smooth" }); b.click(); }
+    const b = $("#v-tracking [data-an]") || $("#v-tracking [data-saved]"); if (b) { b.scrollIntoView({ block: "center", behavior: "smooth" }); b.click(); }
   }
   if (d.highlight) hl(d.highlight);
 }

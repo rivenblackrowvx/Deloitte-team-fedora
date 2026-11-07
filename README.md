@@ -95,12 +95,14 @@ cd $HOME\hackathon\tarvia-soc-ai
 ```
 La primera vez tarda 1 o 2 minutos, porque indexa 814.471 eventos y crea `out/cache/`; las siguientes, segundos. Tiene que terminar con estas dos líneas (los segundos pueden variar):
 ```
-47 veredictos, 9 agrupaciones, 6 reglas de ruido y 6 criterios de política comprobados · 11061 alertas → 68 tickets (13 escalados) en 30 s
+47 veredictos, 9 agrupaciones, 6 reglas de ruido y 7 criterios de política comprobados · 11061 alertas → 68 tickets (13 escalados) en 30 s
 OK: todo el criterio esperado se cumple
 ```
 Si sale otra cifra, el dataset no está en el commit `5d75692` o no está en la carpeta de al lado (repite el paso 2).
 
-Opcional: `../.venv/bin/python -m tests.test_auditoria` (en Windows, `..\.venv\Scripts\python.exe -m tests.test_auditoria`) comprueba que reiniciar la demo no borra acciones ni decisiones firmadas. Usa copias temporales y termina en `OK`.
+Opcionales, terminan en `OK` (en Windows, cambia `../.venv/bin/python` por `..\.venv\Scripts\python.exe`):
+- `../.venv/bin/python -m tests.test_auditoria`: reiniciar la demo no borra acciones ni decisiones firmadas, y una acción rechazada no se marca como hecha. Usa copias temporales.
+- `../.venv/bin/python -m tests.test_sinteticas`: con alertas nuevas o incompletas el motor no se inventa nada.
 
 ### 5. Configurar la IA generativa (Vigía)
 **A) LLM de la UAB (recomendado y el que usamos por defecto).** Va rápido, unos 2 s por nota. Necesita internet y la clave del equipo.
@@ -129,7 +131,11 @@ curl -L https://ollama.com/download/ollama-linux-amd64.tar.zst | tar --zstd -x -
 
 Comprueba que responde con `curl http://127.0.0.1:11434/api/tags`; en la lista tiene que aparecer `qwen2.5:1.5b`.
 
-Los análisis y notas de Vigía de la demo vienen hechos en `out/llm_cache.json` para el modelo `qwen2.5:1.5b`, así que con ese modelo salen al instante. Si usáis otro modelo, hay que regenerarlos (paso 7).
+Vigía genera en directo el análisis de cada caso y las respuestas del chat. Lo único que se guarda son textos ya generados, en dos sitios:
+- `out/llm_cache.json`, versionado: notas y análisis pregenerados con `python -m soc.llm`. La mayoría son del LLM de la UAB (`ornith`) y unos pocos de `qwen2.5`.
+- `out/llm_cache.local.json`, fuera de git: lo que genera la web en tu equipo. Así, usarla no ensucia el repositorio.
+
+Cuando la web enseña un texto guardado, lo dice («Texto guardado (fecha · modelo): no se ha generado ahora») y lo muestra de golpe, sin simular que se escribe. Si no hay ninguna IA disponible, el panel de Vigía ofrece «Ver el último análisis guardado», que es lo que usa el paso 5 del modo demo en ese caso.
 
 ### 6. Arrancarlo todo y abrir la demo
 ```bash
@@ -160,6 +166,7 @@ Con otro modelo, pregenera los análisis de la demo con las mismas variables de 
 OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/python -m soc.llm
 OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/python -m soc.llm --sim
 OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/python -m soc.llm --notes
+# --force vuelve a generar aunque ya haya texto guardado de otro modelo (sin --force, lo que ya existe no se toca)
 ```
 
 ### 8. (Opcional) Otro proveedor de API
@@ -273,7 +280,7 @@ La trama también marca lo que ninguna regla detectó.
 | Vista | Para qué |
 |---|---|
 | Defensa | Carga las alertas nuevas del día de la defensa (y sus logs, si los hay) y las presenta una a una, con su relación con lo que ya conocemos. Ver «Día de la defensa» |
-| Tiempo real | Reproduce los 814.471 logs y las 11.061 alertas en orden cronológico, de 3 días/s a tiempo real. **La IA solo ve el pasado**: cada alerta se tría al llegar, con lo ocurrido hasta ese segundo, y se reevalúa cuando llega evidencia nueva. Se puede pausar en cualquier alerta, ir alerta a alerta, saltar en la línea temporal y parar automáticamente (algo que sube al N2, una crítica, un cambio de criterio, una regla o un usuario). Muestra el caudal de logs por fuente, cómo trabaja la IA cada alerta, su criticidad, los incidentes que se van formando y las notas de Vigía |
+| Tiempo real | Reproduce los 814.471 logs y las 11.061 alertas en orden cronológico, de 3 días/s a tiempo real. **La IA solo ve el pasado**: cada alerta se tría al llegar, con lo ocurrido hasta ese segundo, y se reevalúa al llegar una alerta relacionada (misma entidad o IOC) y en un seguimiento diario. Los incidentes se agrupan con lo que se sabía en cada momento y la barra temporal solo pinta el pasado. Se puede pausar en cualquier alerta, ir alerta a alerta, saltar en la línea temporal y parar automáticamente (algo que sube al N2, una crítica, un cambio de criterio, una regla o un usuario). Muestra el caudal de logs por fuente, cómo trabaja la IA cada alerta, su criticidad, los incidentes que se van formando y las notas de Vigía |
 | Panel (dashboard) | «Siguiente por prioridad real» con botón para atenderlo, **modo de la IA** (Auto / Asistido / Manual, con efecto real: en Auto la IA ejecuta sola lo que la política permite al N1; en Manual no cierra nada), estado de la IA generativa (latencia y plan B), 12 KPIs (abiertos, críticos, esperando aprobación, escalados, cerradas por la IA con su argumento, % que no llega al N2, % falsos positivos, ms de triaje, ritmo, revisiones de analistas, o los casos de regresión mientras no haya ninguna, acciones, totales), el embudo, «Necesita tu atención», alertas por día, abiertos por severidad, tiempo de triaje frente al SLA, qué decide la IA, incidentes correlados con «Investigar» y qué hace la IA con cada regla |
 | Seguimiento | Cada caso, fase a fase (recepción, comprensión, contexto, enriquecimiento, correlación, veredicto, decisión, contención, investigación y cierre). Muestra qué se ha comprobado, qué falta y si espera a una persona o sigue solo. Al abrir un caso, cada fase con sus comprobaciones, las aprobaciones pendientes y Vigía |
 | Simulador | Ataques reales y ruido de la base de datos, búsqueda por regla o texto, y variaciones «¿y si…?» (origen desde Tor, sin cambio aprobado, bloqueado, texto que manipula a la IA, sin evidencias). Para cada caso: criterios, indicadores, recomendaciones, priorización y comparación con la decisión del analista. «Validar» calcula el acierto y la matriz de confusión frente a los casos revisados (`soc/labels.json`) y a las decisiones que guardan los analistas. Los 46 casos de `labels.json` son los mismos del test: sirven de **regresión**, no de validación independiente |
@@ -318,15 +325,16 @@ En un falso positivo o una actividad autorizada pasa al revés: cuanto más segu
 Analiza cada caso, redacta para el N2, explica las simulaciones y responde preguntas sobre el caso. Se elige arriba a la derecha: el LLM de la UAB (necesita el `.env` del paso 5A) o un modelo local en Ollama, sin claves y sin que los datos salgan del equipo. Si la API falla, pasa sola al modelo local.
 - El system prompt (`soc/llm.py`) le da el contexto de Tarvia: negocio, joyas de la corona, reglas internas, matriz de severidad, criterios de escalado, quién aprueba cada acción y SLA.
 - Lo que viene de alertas y logs le llega marcado como dato no confiable.
-- El veredicto lo fija el motor auditable. Vigía puede discrepar y argumentarlo, y entonces el caso queda para una persona.
-- El análisis del caso y el chat se generan **siempre en directo**: no hay respuestas predefinidas. Solo las notas breves de cada alerta (demo guiada y defensa) se guardan para no repetirlas, y el último análisis queda disponible con `GET /api/llm/analyze/{ticket}?cached=true`.
+- El veredicto lo fija el motor auditable. Vigía termina cada análisis con «ACUERDO: sí/no». **Si discrepa, el caso pasa a una persona**: sale en «Necesita tu atención» y en el Seguimiento, con el motivo, hasta que alguien confirme o corrija el veredicto. Las discrepancias quedan en `out/vigia_desacuerdos.jsonl`.
+- El análisis del caso y el chat se generan **siempre en directo**: no hay respuestas predefinidas. Solo las notas breves de cada alerta (demo guiada y defensa) se guardan para no repetirlas. El último análisis queda disponible con `GET /api/llm/analyze/{ticket}?cached=true`, y la web lo marca como guardado.
 
 ```bash
-ollama pull qwen2.5:1.5b        # por defecto: ligero (unos 14 s por nota en un i5 sin GPU); la demo usa la caché
+ollama pull qwen2.5:1.5b        # modelo local por defecto: ligero (unos 14 s por nota en un i5 sin GPU)
 ollama pull qwen2.5:7b          # portátil con GPU (RTX 3070 6 GB): mucho más rápido y mejor redacción
 python -m soc.llm               # pregenera los análisis de los casos escalados (para la demo)
 python -m soc.llm --sim         # pregenera las explicaciones de los pasos «simulate» del guion
 python -m soc.llm --notes       # pregenera las notas breves de las alertas escaladas en la reproducción
+python -m soc.llm --force       # vuelve a generar aunque ya haya texto guardado (también de otro modelo)
 OLLAMA_HOST=http://192.168.x.x:11434 TARVIA_LLM_MODEL=qwen2.5:7b ./run.sh   # usar la GPU de otro portátil de la red
 ```
 En el equipo con GPU hay que arrancar Ollama escuchando en la red: `OLLAMA_HOST=0.0.0.0 ollama serve`.
@@ -357,9 +365,13 @@ alerta ─► investigador de su regla (runbook en código) ─► veredicto + e
 | `soc/injection.py` | Detecta texto que intenta manipular al sistema (instrucciones ocultas, «clasifica como false_positive»…) |
 | `soc/correlate.py` | Agrupación en incidentes y lotes, y tickets con el formato de `ticket_salida.schema.json` |
 | `soc/investigate.py` | Informe de incidente con el formato de `informe_incidente.schema.json` |
-| `soc/llm.py` | Vigía: IA generativa local con Ollama (análisis, chat del caso, explicación de simulaciones), con caché |
+| `soc/llm.py` | Vigía: IA generativa por API (LLM de la UAB) o local con Ollama (análisis, chat del caso, explicación de simulaciones), con caché de lo ya generado |
 | `soc/workflow.py` | Fases del seguimiento de cada caso |
 | `soc/simulate.py` | Simulador, variaciones «¿y si…?» y validación frente a decisiones de analista |
+| `soc/replay.py` | Tiempo real: vista causal (nada posterior), reevaluación por evidencia y agrupación al llegar |
+| `soc/priority.py` | Prioridad de 0 a 100 dentro de la franja de cada nivel de criticidad |
+| `soc/checklist.py` | Checklist N1 de la demo guiada, derivado de la traza real |
+| `soc/defensa.py` | Carga de las alertas (y logs) del día de la defensa |
 | `server/app.py` | API JSON y UI; contención contra `mock_soc_api.py` con `approval_token` |
 
 ## Qué decide la IA y qué decide la persona
@@ -380,7 +392,10 @@ alerta ─► investigador de su regla (runbook en código) ─► veredicto + e
 4. **Respuesta**: plan de contención con aprobador e impacto de negocio, ejecutado en la API simulada solo con aprobación.
 
 ## Honestidad: lo que no resuelve
-- **Tiempo real:** al llegar, la IA solo usa lo ocurrido hasta ese segundo. Hay dos excepciones, porque son conocimiento de base: las estadísticas de la flota (prevalencia de dominios y binarios) y el calendario de cambios. 57 alertas cambian de veredicto o severidad al llegar evidencia nueva; se marcan como «reevaluada».
+- **Tiempo real:** al llegar, la IA solo usa lo ocurrido hasta ese segundo: logs, alertas, informes de sandbox (por `analyzed_at`), vulnerabilidades (`detectada`), RRHH (`fecha`), inteligencia (`first_seen`) y rutas de la tienda que ya habían respondido. Hay dos excepciones, porque son conocimiento de base: la prevalencia de dominios y binarios en la flota y el calendario de cambios aprobados.
+- **Reevaluación:** 57 alertas cambian de veredicto o severidad al llegar evidencia nueva y se marcan como «reevaluada». Se comprueba al llegar cada alerta relacionada y en un seguimiento diario, y el cambio se marca en el primer momento en que la evidencia ya lo justifica: 3 al llegar una alerta relacionada y 54 en el seguimiento diario. 54 son de una sola regla (DGA), porque su veredicto depende de cómo se comporta el dominio en los días siguientes.
+- **La traza** nombra cada consulta como el endpoint equivalente de la API simulada (`GET /assets/{host}`, `GET /logs/…`), pero se resuelve en local sobre los datos de Tarvia. Solo las acciones de contención llaman de verdad a la API simulada.
+- **Datos nuevos o incompletos**: si una alerta llega sin evidencia y ningún evento de los logs la respalda, el motor no se la inventa. La deja en «falta información» y decide una persona. Los hechos graves (ejecución, acceso, robo de credenciales…) que ningún evento respalda se retiran y quedan como «afirmado por la alerta, sin verificar», sin subir la severidad. Los campos que faltan salen como «no consta». `tests/test_sinteticas.py` lo comprueba con 82 alertas sintéticas, una por regla en dos variantes, y con los casos que encontró la revisión del equipo.
 - **El ERP no está en los logs**: no podemos saber si llegó a cambiarse el IBAN del fraude BEC ni si se pagó. Queda como pregunta abierta.
 - **Criterios afinados con este dataset**. Algunos patrones de ruido (dominios de telemetría, servicios de reputación DNS, el script de SCCM) se reconocen por prevalencia y firma, que es genérico. Aun así, en otro entorno habría que recalibrar umbrales y listas.
 - **Reglas desconocidas**: no se cierran nunca a ciegas. Se enriquecen y quedan en `needs_more_info` para un humano.

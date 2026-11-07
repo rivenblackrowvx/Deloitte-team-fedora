@@ -269,25 +269,32 @@ def _stream_api(messages, max_tokens):
 
 
 _CLOCK = threading.RLock()
-_CMEM = {"mtime": None, "data": {}}
+LOCAL_CACHE = CACHE.replace(".json", ".local.json")  # lo que genera la web al usarla: fuera de git
+STORE_REPO = {"on": False}  # solo el comando de pregeneración (python -m soc.llm) escribe en la caché del repositorio
+_CMEM = {}
+
+
+def _load(path):
+    """Caché en memoria por fichero, recargada si cambia. Si se lee a medias, se sigue con lo que había (nunca vacía)."""
+    with _CLOCK:
+        mem = _CMEM.setdefault(path, {"mtime": None, "data": {}})
+        try:
+            m = os.path.getmtime(path)
+        except OSError:
+            return mem["data"]
+        if m != mem["mtime"]:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    mem["data"] = json.load(f)
+                mem["mtime"] = m
+            except Exception:
+                pass
+        return mem["data"]
 
 
 def _cache():
-    """Caché en memoria, recargada si el fichero cambia. Si el fichero se lee a medias, se sigue con lo que había:
-    nunca se toma por vacío (eso hacía que una escritura simultánea borrara toda la caché)."""
-    with _CLOCK:
-        try:
-            m = os.path.getmtime(CACHE)
-        except OSError:
-            return _CMEM["data"]
-        if m != _CMEM["mtime"]:
-            try:
-                with open(CACHE, encoding="utf-8") as f:
-                    _CMEM["data"] = json.load(f)
-                _CMEM["mtime"] = m
-            except Exception:
-                pass
-        return _CMEM["data"]
+    """Las dos cachés juntas: primero lo generado en este equipo, luego lo pregenerado del repositorio."""
+    return {**_load(CACHE), **_load(LOCAL_CACHE)}
 
 
 def cached(tid: str):
@@ -300,15 +307,16 @@ def cached(tid: str):
 
 
 def store(tid: str, text: str):
+    path = CACHE if STORE_REPO["on"] else LOCAL_CACHE
     with _CLOCK:
-        c = _cache()
+        c = _load(path)
         c[f"{current_model()}|{tid}"] = {"text": text, "model": current_model(), "at": time.strftime("%Y-%m-%d %H:%M")}
-        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-        tmp = CACHE + f".{os.getpid()}.tmp"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + f".{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(c, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, CACHE)  # atómico: quien lea ve el fichero viejo o el nuevo, nunca uno a medias
-        _CMEM["mtime"] = os.path.getmtime(CACHE)
+        os.replace(tmp, path)  # atómico: quien lea ve el fichero viejo o el nuevo, nunca uno a medias
+        _CMEM[path]["mtime"] = os.path.getmtime(path)
 
 
 def analyze_messages(ctx: str):
@@ -334,6 +342,7 @@ def agreement(text: str) -> bool | None:
 
 
 if __name__ == "__main__":
+    STORE_REPO["on"] = True  # la pregeneración sí va a la caché versionada (out/llm_cache.json)
     # Pregenera los análisis de los casos escalados para que la demo no dependa de la velocidad del modelo.
     from .data import Dataset
     from . import pipeline, workflow as WF

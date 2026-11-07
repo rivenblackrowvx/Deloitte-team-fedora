@@ -15,8 +15,8 @@
   "alertas_sin_escalar": 10904,
   "pct_alertas_sin_escalar": 98.6,
   "alertas_needs_more_info": 0,
-  "segundos_triaje": 32.9,
-  "segundos_total": 33.0
+  "segundos_triaje": 33.9,
+  "segundos_total": 34.1
  },
  "verdicts": {
   "true_positive": 4591,
@@ -273,5 +273,5 @@
    "to": "N2, Responsable de Operaciones (el equipo tiene acceso a la red OT), Responsable SOC"
   }
  ],
- "generated_at": "2026-11-07T21:32:58.119Z"
+ "generated_at": "2026-11-07T21:40:11.843Z"
 }

@@ -139,7 +139,13 @@ def build(ticket: dict, results: dict, report: dict | None, autonomy: str = "asi
         state, who = "Esperando a un analista", "Analista N1"
     else:
         state, who = "En curso, automático", "IA"
-    if appr_pending:
+    dis = ticket.get("vigia_disagrees")
+    if dis and not (decided and str(decided[-1].get("timestamp", "")) > str(dis.get("timestamp", ""))):
+        # Vigía discrepa del motor y nadie lo ha revisado después: decide una persona
+        if state in ("Cerrado", "En curso, automático"):
+            state, who, closed = "Esperando a un analista", "Analista N1", False
+        nxt = "Vigía discrepa del motor: revisar el veredicto" + (f" ({dis['why'][:120]})" if dis.get("why") else "")
+    elif appr_pending:
         nxt = f"Aprobar {appr_pending[0]['action'].replace('_', ' ')} sobre {appr_pending[0]['target']} ({appr_pending[0].get('approver') or 'N2'})"
     elif auto_pending:
         nxt = f"La IA puede ejecutar ya: {auto_pending[0]['action'].replace('_', ' ')} {auto_pending[0]['target']}"
