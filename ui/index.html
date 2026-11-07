@@ -396,6 +396,35 @@ table.log td{padding:8px 10px;border-bottom:1px solid var(--mist);vertical-align
 .g-row .inv{font-size:11px;padding:0 6px;height:18px;margin-left:6px}
 .w-q{overflow:hidden}#w-dec .bars{gap:6px}#w-dec .bars .b{grid-template-columns:150px minmax(0,1fr) 46px}#w-dec .bars .b span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
+
+/* ---------- dashboard v3: tarjetas separadas */
+:root{--ash:#6e6e6e;--rule:#cdcdcd}
+#v-overview{grid-template-rows:1fr;background:var(--mist)}
+.dgrid{display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:auto auto minmax(260px,1fr) minmax(260px,1fr);gap:14px;padding:16px 18px;height:100%;min-height:860px}
+.cardx{background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:16px 18px;min-width:0;min-height:0}
+.dgrid .nextc{grid-column:1/10;grid-row:1;border-color:var(--ink);background:var(--ink);color:var(--paper)}
+.dgrid .modec{grid-column:10/13;grid-row:1;display:grid;align-content:center;gap:6px}
+.modec label{font-size:12.5px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.modec select{height:32px;border:1px solid var(--ink);border-radius:6px;padding:0 8px;background:var(--paper);font-weight:600;min-width:130px}
+.modec p{font-size:11.5px;color:var(--graphite);line-height:1.35}
+.dgrid .kpis12{grid-column:1/13;grid-row:2;display:grid;grid-template-columns:repeat(6,1fr);gap:10px;border:0}
+.dgrid .kpis12 .kpi{background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:12px 16px}
+.dgrid .kpis12 .kpi:nth-child(n){border-right:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.dgrid .kpis12 .kpi.alert{background:var(--ink);border-color:var(--ink)}
+.dgrid .kpis12 .kpi b{font-size:26px}
+.dgrid .kpis12 .kpi span{color:var(--graphite);font-size:12px}.dgrid .kpis12 .kpi.alert span{color:#d9d9d9}
+.dgrid .wq{display:grid;grid-template-rows:auto 1fr}
+.q1{grid-column:1/5;grid-row:3}.q2{grid-column:5/9;grid-row:3}.q3{grid-column:1/5;grid-row:4}.q4{grid-column:5/9;grid-row:4}
+.dgrid .w-att{grid-column:9/13;grid-row:3/5;display:grid;grid-template-rows:auto 1fr}
+.dgrid .wh h4{font-size:14px}
+.wb{min-height:0;display:grid;align-content:start}
+.dgrid .bars{gap:12px;font-size:13.5px}.dgrid .bars .b{grid-template-columns:110px minmax(0,1fr) 56px}.dgrid .bars .b .meter{height:14px}
+#w-dec .bars .b{grid-template-columns:190px minmax(0,1fr) 56px}
+#w-in{grid-template-rows:1fr auto;align-content:stretch}#w-in .days{height:auto;min-height:150px}
+.dgrid .wb p.small{font-size:12.5px;color:var(--graphite)}
+.dgrid .att{padding:12px 0}.dgrid .att .ttl{font-size:13.5px;-webkit-line-clamp:3}.dgrid .att .why{font-size:12.5px}
+.nextc .k{font-size:12px}.nextc .t{font-size:18px}
+
 /* ---------- demo */
 #demobar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(1040px,92vw);z-index:40;display:none;background:var(--ink);color:var(--paper);border-radius:10px;padding:12px 18px 14px;box-shadow:0 14px 40px rgba(0,0,0,.35)}
 body.demo #demobar{display:block}
@@ -434,21 +463,15 @@ body.sync *{animation:none!important;transition:none!important}
 <main>
   <section class="view on" id="v-overview">
     <div class="scroll ovs">
-      <div class="ov-row1">
-        <div class="nextc" id="nextc"></div>
-        <div class="autoc" id="autoc"></div>
-        <div class="aic" id="aic"></div>
-      </div>
-      <div class="kpis12" id="kpis"></div>
-      <div class="dash">
-        <section class="w w-funnel"><div class="wh"><h4 id="ovhead">Cargando el triaje…</h4><span class="muted small">Pasa por encima y haz clic para abrir</span></div><div id="funnelwrap"><canvas id="funnel"></canvas><div class="ftip" id="ftip"></div></div></section>
-        <section class="w w-att"><div class="wh"><h4>Necesita tu atención</h4><button class="tag" data-go="tracking">Ver el seguimiento</button></div><div class="scroll" id="attn"></div></section>
-        <section class="w w-q"><div class="wh"><h4>Alertas que entran cada día</h4></div><div id="w-in"></div></section>
-        <section class="w w-q"><div class="wh"><h4>Casos abiertos por severidad</h4></div><div id="w-sev"></div></section>
-        <section class="w w-q"><div class="wh"><h4>Tiempo de triaje por alerta</h4></div><div id="w-sla"></div></section>
-        <section class="w w-q last"><div class="wh"><h4>Qué decide la IA</h4></div><div id="w-dec"></div></section>
-        <section class="w w-gantt gantt"><div class="wh"><h4>Incidentes correlados por el motor</h4></div><div class="scroll" id="gantt"></div></section>
-        <section class="w w-rules rules"><div class="wh"><h4>Qué hace la IA con cada regla</h4></div><div class="scroll" id="rules"></div></section>
+      <div class="dgrid">
+        <div class="cardx nextc" id="nextc"></div>
+        <div class="cardx modec" id="autoc"></div>
+        <div class="kpis12" id="kpis"></div>
+        <section class="cardx wq q1"><div class="wh"><h4>Alertas que entran cada día</h4></div><div class="wb" id="w-in"></div></section>
+        <section class="cardx wq q2"><div class="wh"><h4>Casos abiertos por severidad</h4></div><div class="wb" id="w-sev"></div></section>
+        <section class="cardx wq q3"><div class="wh"><h4>Tiempo de triaje por alerta</h4></div><div class="wb" id="w-sla"></div></section>
+        <section class="cardx wq q4"><div class="wh"><h4>Qué decide la IA</h4></div><div class="wb" id="w-dec"></div></section>
+        <section class="cardx w-att"><div class="wh"><h4>Necesita tu atención</h4><button class="tag" data-go="tracking">Ver el seguimiento</button></div><div class="scroll" id="attn"></div></section>
       </div>
     </div>
   </section>

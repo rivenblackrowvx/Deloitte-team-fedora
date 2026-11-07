@@ -6,19 +6,21 @@
   {
    "title": "El problema",
    "seconds": 15,
-   "say": "Tarvia recibe 11.061 alertas en cuatro semanas y su SOC son 6 personas que solo trabajan de día. Así llegan del SIEM: cada punto es una alerta.",
+   "say": "Tarvia recibe 11.061 alertas en cuatro semanas y su SOC son 6 personas que solo trabajan de día. Este es el panel: lo que importa está arriba, el siguiente caso por prioridad real.",
    "do": {
     "type": "overview",
-    "phase": "scatter"
+    "highlight": "#kpis"
    }
   },
   {
    "title": "La IA hace el nivel 1",
    "seconds": 15,
-   "say": "Nuestra IA investiga cada alerta como un analista, siguiendo los runbooks. Lo gris lo resuelve con su argumento; solo lo negro, 83 alertas en 12 incidentes, llega a una persona. El 99 % sin intervención humana.",
+   "say": "Reproducimos las cuatro semanas a 3 días por segundo. Mirad cómo entran los logs y las alertas, cuántas resuelve la IA sola y cómo se forman los incidentes que suben al N2: el 99 % sin intervención humana.",
    "do": {
-    "type": "overview",
-    "phase": "collapse"
+    "type": "realtime",
+    "from": "2026-10-05T00:00:00Z",
+    "speed": 259200,
+    "pause_on": []
    }
   },
   {

@@ -59,42 +59,34 @@ function countUp(el, to, ms = 1100, pct) {
   requestAnimationFrame(f);
 }
 async function loadOverview() {
-  const [s, ov, db] = await Promise.all([loadStatus(), S.ov ? Promise.resolve(S.ov) : api("/api/overview"), api("/api/dashboard")]);
-  S.ov = ov; S.db = db; const h = s.headline, k = db.kpi;
+  const [s, db] = await Promise.all([loadStatus(), api("/api/dashboard")]);
+  S.db = db; const k = db.kpi;
   // Siguiente por prioridad real
   const n = db.next;
   $("#nextc").innerHTML = n ? `<span class="k">Siguiente por prioridad real${db.next_count > 1 ? `, y ${db.next_count - 1} más esperando` : ""}</span>
     <div><div class="t">${sv(n.severity)} ${esc(n.title.split(" ⟶ ").pop())}</div><div class="why">${esc(n.state)} · ${esc(n.next_step)}</div></div><button class="btn" id="nextgo">Atender ahora</button>`
     : `<span class="k">Siguiente por prioridad real</span><div class="t">Nada pendiente: la IA lo tiene todo resuelto</div>`;
   if ($("#nextgo")) $("#nextgo").onclick = () => openTracking(n.ticket_id);
-  // Modo de autonomía (cambia de verdad qué se cierra solo y qué ejecuta la IA)
+  // Modo de la IA: desplegable compacto (cambia de verdad qué se cierra solo y qué ejecuta la IA)
   const am = db.autonomy;
-  $("#autoc").innerHTML = `<h4 style="margin:0">Modo de la IA</h4><div class="seg">${[["auto", "Auto"], ["asistido", "Asistido"], ["manual", "Manual"]].map(([m, l]) => `<button data-am="${m}" class="${am.mode === m ? "on" : ""}">${l}</button>`).join("")}</div><p>${esc(am.description)} <b>Contención disruptiva: siempre con confirmación humana.</b></p>`;
-  $$("#autoc [data-am]").forEach(b => b.onclick = async () => { const r = await post("/api/autonomy", { mode: b.dataset.am }); toast(`Modo ${b.textContent}${r.executed ? `: la IA ha ejecutado ${r.executed} acciones del N1` : ""}`); loadOverview(); });
-  // Estado de la IA generativa
-  const L = db.llm;
-  $("#aic").innerHTML = `<div><b>IA generativa:</b> ${L.available ? (L.mode === "api" ? `LLM de la UAB (${esc(L.model.replace("api:", ""))})` : `${esc(L.model)} en Ollama`) : "no disponible"}</div>
-    <div>${L.mode === "api" ? `Latencia ${L.latency_ms ?? "—"} ms · plan B: modelo local si la API cae (usado ${L.fallbacks} ${L.fallbacks === 1 ? "vez" : "veces"})` : "Local: sin internet y sin enviar datos fuera"}</div>
-    <div><b>Motor de triaje:</b> determinista y auditable; decide veredicto y criticidad</div><div><b>Analista:</b> ${esc(storeGet("approver") || "sin identificar")}</div>`;
+  $("#autoc").innerHTML = `<label>Modo de la IA<select id="amsel" title="${esc(am.description)}">${[["auto", "Auto"], ["asistido", "Asistido"], ["manual", "Manual"]].map(([m, l]) => `<option value="${m}" ${am.mode === m ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <p>${esc({ auto: "Ejecuta sola lo permitido al N1.", asistido: "Cierra el ruido; las acciones, con un clic.", manual: "Solo propone: no cierra nada." }[am.mode])} Lo disruptivo, siempre con confirmación humana.</p>`;
+  $("#amsel").onchange = async e => { const r = await post("/api/autonomy", { mode: e.target.value }); toast(`Modo ${e.target.selectedOptions[0].textContent}${r.executed ? `: la IA ha ejecutado ${r.executed} acciones del N1` : ""}`); loadOverview(); };
   // KPIs
   const tiles = [
     [k.abiertos, "casos abiertos", "tracking"], [k.criticos_abiertos, "críticos abiertos", "tracking", k.criticos_abiertos > 0], [k.esperando_aprobacion, "esperando tu aprobación", "tracking", k.esperando_aprobacion > 0],
     [k.escalados_n2, "escalados al N2, abiertos", "investigation"], [k.autocerradas, "alertas cerradas por la IA con su argumento", "queue"], [k.pct_auto, "resuelto sin humano", null, false, "pct"],
-    [k.pct_fp, `falsos positivos (${nf(k.fp)} alertas)`, "queue", false, "pct"], [k.ms_medio, `ms de triaje por alerta (p95 ${k.ms_p95} ms)`, null, false, "dec"], [k.alertas_min, "alertas por minuto de la IA", null],
+    [k.pct_fp, `falsos positivos (${nf(k.fp)} alertas)`, "queue", false, "pct"], [k.ms_medio, `ms de triaje por alerta (p95 ${String(k.ms_p95).replace(".", ",")} ms)`, null, false, "dec"], [k.alertas_min, "alertas por minuto de la IA", null],
     [k.acuerdo, `acuerdo IA–analista (${k.validaciones} validaciones)`, "simulator", false, "pct"], [k.acciones, "acciones ejecutadas", "actions"], [k.alertas, `alertas en 4 semanas, ${k.tickets} tickets`, "queue"],
   ];
   $("#kpis").innerHTML = tiles.map(([v, l, go, hot]) => `<div class="kpi ${hot ? "alert" : ""}" ${go ? `data-go="${go}"` : ""}><b>0</b><span>${esc(l)}</span></div>`).join("");
   $$("#kpis .kpi b").forEach((b, i) => { const [v, , , , f] = tiles[i]; if (f === "dec") { b.textContent = String(v).replace(".", ","); return; } countUp(b, v, 1000, f === "pct"); });
   $$("[data-go]").forEach(x => x.onclick = () => setView(x.dataset.go));
-  $("#ovhead").innerHTML = `Del SIEM a la persona: ${nf(h.alertas)} alertas, ${nf(h.alertas_en_tickets_escalados)} necesitan a alguien`;
   // Necesita tu atención
   const wf = await api("/api/workflow?filter=human");
-  $("#attn").innerHTML = wf.items.slice(0, 14).map(w => `<div class="att" data-t="${w.ticket_id}">${sv(w.severity)}<div><div class="ttl">${esc(w.title.split(" ⟶ ").pop())}</div><div class="why"><b>${esc(w.state)}</b> · ${esc(w.next_step)}</div></div></div>`).join("") || `<div class="empty">Nada pendiente. Todo lo demás lo ha resuelto la IA.</div>`;
+  $("#attn").innerHTML = wf.items.slice(0, 20).map(w => `<div class="att" data-t="${w.ticket_id}">${sv(w.severity)}<div><div class="ttl">${esc(w.title.split(" ⟶ ").pop())}</div><div class="why"><b>${esc(w.state)}</b> · ${esc(w.next_step)}</div></div></div>`).join("") || `<div class="empty">Nada pendiente. Todo lo demás lo ha resuelto la IA.</div>`;
   $$("#attn .att").forEach(x => x.onclick = () => openTracking(x.dataset.t));
   renderWidgets(db);
-  Funnel.init(ov);
-  renderGantt(); renderRules();
-  if (!Demo.on) { if (SYNC) Funnel.collapse(true); else { Funnel.scatter(); setTimeout(() => Funnel.collapse(), 1600); } }
 }
 function renderWidgets(db) {
   const bar = (l, n, t, gray) => `<div class="b"><span>${l}</span><div class="meter"><i class="${gray ? "gray" : ""}" style="width:${t ? (100 * n / t).toFixed(1) : 0}%"></i></div><span class="n">${nf(n)}</span></div>`;
@@ -844,7 +836,7 @@ async function ticketOf(aid) { return (await api("/api/alerts/" + aid)).ticket_i
 function hl(sel) { $$(".hl").forEach(e => e.classList.remove("hl")); if (!sel) return; setTimeout(() => { const e = $(sel); if (e) { e.classList.add("hl"); e.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 450); }
 async function demoDo(d, gen) {
   closeSheet(); $("#slide").classList.remove("open"); hl(null);
-  if (d.type === "overview") { if (S.view !== "overview") await setView("overview"); if (d.phase === "scatter") Funnel.scatter(); else Funnel.collapse(); }
+  if (d.type === "overview") { await setView("overview"); }
   if (d.type === "view") await setView(d.view);
   if (d.type === "ticket_of") await openTicketInQueue(await ticketOf(d.alert));
   if (d.type === "report_of") await openIncident(await ticketOf(d.alert));
