@@ -11,17 +11,21 @@ from ..data import norm_user, reg_domain, url_domain, is_internal_ip, CORP_DOMAI
 
 
 def served_paths(ctx) -> set:
-    """Rutas de la tienda que han respondido con normalidad a clientes (2xx/3xx sin regla del WAF) en los logs."""
+    """Rutas de la tienda que han respondido con normalidad a clientes (2xx/3xx sin regla del WAF) hasta ahora."""
     base = getattr(ctx.ds, "_ds", ctx.ds)
-    sp = base.__dict__.get("_served_paths")
-    if sp is None:
-        sp = set()
+    first = base.__dict__.get("_served_first")
+    if first is None:
+        first = {}
         for i in base.by_src.get("waf", []):
             e = base.ev[i]
             if str(e.get("status", "")).startswith(("2", "3")) and not e.get("rule_id") and e.get("action") == "allowed":
-                sp.add(str(e.get("uri", "")).split("?")[0])
-        base.__dict__["_served_paths"] = sp
-    return sp
+                p = str(e.get("uri", "")).split("?")[0]
+                if p not in first or e["_ts"] < first[p]:
+                    first[p] = e["_ts"]
+        base.__dict__["_served_first"] = first
+    now = getattr(ctx.ds, "now", None)  # en el tiempo real, solo cuenta lo que ya había respondido
+    lim = now.timestamp() if now is not None else float("inf")
+    return {p for p, t in first.items() if t <= lim}
 
 H = dt.timedelta(hours=1)
 D = dt.timedelta(days=1)

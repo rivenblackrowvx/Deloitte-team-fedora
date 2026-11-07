@@ -380,7 +380,7 @@ async function openAlert(id) {
   const r = await api("/api/alerts/" + id);
   $("#sheeth").innerHTML = `<div><div class="d-top">${sv(r.severity)}<span class="sevword">${VERD[r.verdict]}</span><span class="mono muted">${r.alert_id}</span><span class="muted">${r.rule_id}, ${esc(r.runbook)}, ${r.triage_ms} ms</span></div><h2 class="d-title" style="font-size:19px;margin:8px 0 0">${esc(r.title)}</h2></div><button class="btn" id="shclose">Cerrar</button>`;
   $("#shclose").onclick = closeSheet;
-  $("#sheetb").innerHTML = `<p class="summary" style="margin-bottom:18px">${esc(r.summary)}</p><h4>Cómo lo ha investigado</h4><div class="trace" id="strace"></div>
+  $("#sheetb").innerHTML = `<p class="summary" style="margin-bottom:18px">${esc(r.summary)}</p><h4>Cómo lo ha investigado</h4><p class="small muted" style="margin:-4px 0 10px">Consultas a los datos de Tarvia hechas en local; llevan el nombre del endpoint equivalente de la API simulada.</p><div class="trace" id="strace"></div>
     <section class="sec" style="margin-top:18px"><h4>Cálculo de la severidad</h4><div class="math">${mathSteps(r.severity_rationale)}</div></section>
     <section class="sec"><h4>Hallazgos</h4>${r.findings.map(e => `<div class="ev ${e.kind}"><i></i><div><span class="mono">${esc(e.source)} ${esc(e.event_id)}</span>${esc(e.finding)}</div></div>`).join("") || `<span class="muted">Ninguno</span>`}</section>
     ${r.raw_alert ? `<details class="sec"><summary class="small dim" style="cursor:pointer">Alerta original del SIEM</summary><pre class="mono" style="white-space:pre-wrap;margin-top:8px">${esc(JSON.stringify(r.raw_alert, null, 1))}</pre></details>` : ""}`;
@@ -655,7 +655,7 @@ function simOne(x, base) {
     <section class="sec"><h4>Indicadores que pesan</h4>${ex.indicadores.maliciosos.map(e => `<div class="ev malicious"><i></i><div><span class="mono">${esc(e.source)} ${esc(e.event_id)}</span>${esc(e.finding)}</div></div>`).join("")}${ex.indicadores.contexto.slice(0, 8).map(e => `<div class="ev"><i></i><div><span class="mono">${esc(e.source)} ${esc(e.event_id)}</span>${esc(e.finding)}</div></div>`).join("")}</section>
     ${ex.indicadores.inteligencia.length ? `<section class="sec"><h4>Inteligencia consultada</h4><table class="kv">${ex.indicadores.inteligencia.map(e => `<tr><td class="mono">${esc(e.indicator)}</td><td class="small">${esc(e.result)}</td></tr>`).join("")}</table></section>` : ""}
     <section class="sec"><h4>Qué recomienda hacer</h4>${ex.recomendaciones.map(a => `<div class="bul">${a.requires_approval ? `Con aprobación de ${esc(a.approver || "N2")}: ` : "La IA puede: "}<b>${esc(a.action.replace(/_/g, " "))}</b> ${esc(a.target)}<span class="small dim">. ${esc(a.justification || "")}</span></div>`).join("") || `<span class="muted small">Cerrar con su argumento.</span>`}</section>
-    <section class="sec"><h4>Cómo lo ha investigado</h4><div class="trace">${x.trace.map(stepHTML).join("")}</div></section>`;
+    <section class="sec"><h4>Cómo lo ha investigado</h4><p class="small muted" style="margin:-4px 0 10px">Consultas a los datos de Tarvia hechas en local; llevan el nombre del endpoint equivalente de la API simulada.</p><div class="trace">${x.trace.map(stepHTML).join("")}</div></section>`;
   requestAnimationFrame(() => requestAnimationFrame(() => $$("#simmain .conf i").forEach(i => i.style.width = i.dataset.w + "%")));
   $("#lsave").onclick = async () => { const n = $("#ln").value.trim(); if (!n) return toast("Escribe tu nombre para firmar la decisión."); storeSet("approver", n);
     await post("/api/sim/labels", { alert_id: x.alert_id.split("-SIM")[0].replace("-LIVE", ""), verdict: $("#lv").value, severity: $("#ls").value, escalate: $("#le").checked, analyst: n }); toast("Decisión guardada: entra en la validación"); };
@@ -721,7 +721,16 @@ const RT = {
     this.srcMax = {}; for (const [src, arr] of Object.entries(d.buckets)) { const so = [...arr].sort((x, y) => y - x); this.srcMax[src] = Math.max(1, so[Math.min(29, so.length - 1)]); }
   },
   reset() { this.seek(this.d.tmin, true); $("#rt-feed").innerHTML = `<div class="empty">Pulsa ▶ para que empiecen a llegar los logs y las alertas en orden cronológico. La IA tría cada alerta solo con lo ocurrido hasta ese segundo.</div>`; $("#rt-tick").innerHTML = ""; $("#rt-vigout").innerHTML = ""; },
-  newState() { return { cur: {}, tk: {}, recv: 0, auto: 0, agg: 0 }; },
+  newState() { return { cur: {}, tk: {}, recv: 0, auto: 0, agg: 0, par: {}, row: {} }; },
+  // Agrupación causal: cada alerta núcleo trae con qué alertas anteriores se une (a.g); los grupos se fusionan al llegar
+  root(x) { const p = this.st.par; while (p[x] && p[x] !== x) { p[x] = p[p[x]] || p[x]; x = p[x]; } return x; },
+  join(a) {
+    const st = this.st; st.par[a.id] = a.id;
+    for (const y of a.g || []) { if (!st.par[y]) continue; const ra = this.root(a.id), ry = this.root(y); if (ra === ry) continue;
+      st.par[ry] = ra; const A = st.tk[ra], B = st.tk[ry];
+      if (B) { if (!A) st.tk[ra] = B; else { A.n += B.n; if (B.sev > A.sev) { A.sev = B.sev; A.title = B.title; } A.esc = A.esc || B.esc; A.first = Math.min(A.first, B.first); A.last = Math.max(A.last, B.last); A.hist = [...A.hist, ...B.hist].sort((x, y) => x[0] - y[0]); A.tk = A.first === B.first ? B.tk : A.tk; } delete st.tk[ry]; } }
+    return this.root(a.id);
+  },
   seek(t, silent) {
     // Reconstruye el estado hasta t sin animar (saltar en la línea temporal)
     this.st = this.newState(); this.ai = 0; this.ci = 0; this.now = Math.max(this.d.tmin, Math.min(this.d.tmax, t));
@@ -746,9 +755,11 @@ const RT = {
     let budget = silent ? Infinity : 400;
     while (this.ai < d.alerts.length && d.alerts[this.ai].t <= target && budget-- > 0) {
       const a = d.alerts[this.ai++], s0 = this.stateOf(a, a.t);
-      st.cur[a.id] = s0; st.recv++; if (!s0.e && d.ver[s0.v] !== "needs_more_info") st.auto++;
-      const tk = st.tk[a.tk] = st.tk[a.tk] || { n: 0, sev: 0, esc: 0, hist: [], first: a.t };
-      tk.n++; if (s0.s > tk.sev || !tk.title) { if (s0.s > tk.sev) tk.hist.push([a.t, s0.s]); tk.sev = Math.max(tk.sev, s0.s); tk.title = s0.title; } if (s0.e) tk.esc = 1; tk.last = a.t;
+      st.cur[a.id] = s0; st.recv++; st.row[a.id] = a; if (!s0.e && d.ver[s0.v] !== "needs_more_info") st.auto++;
+      if (a.g) {
+        const g = this.join(a), tk = st.tk[g] = st.tk[g] || { n: 0, sev: 0, esc: 0, hist: [], first: a.t, tk: a.tk };
+        tk.n++; if (s0.s > tk.sev || !tk.title) { if (s0.s > tk.sev) tk.hist.push([a.t, s0.s]); tk.sev = Math.max(tk.sev, s0.s); tk.title = s0.title; } if (s0.e) tk.esc = 1; tk.last = a.t;
+      }
       if (!silent) {
         const notable = s0.e || s0.s >= 2 || d.ver[s0.v] === "needs_more_info";
         if (!fast || notable) this.card(a, s0); else { st.agg++; }
@@ -759,7 +770,7 @@ const RT = {
     while (this.ci < this.changes.length && this.changes[this.ci].t <= target) {
       const { a } = this.changes[this.ci++]; if (!st.cur[a.id]) continue; const prev = st.cur[a.id], nx = this.stateOf(a, a.c.t);
       st.cur[a.id] = nx; if (!prev.e && d.ver[prev.v] !== "needs_more_info") st.auto--; if (!nx.e && d.ver[nx.v] !== "needs_more_info") st.auto++;
-      const tk = st.tk[a.tk]; if (tk && nx.s >= tk.sev) { if (nx.s > tk.sev) tk.hist.push([a.c.t, nx.s]); tk.sev = nx.s; tk.title = nx.title; } if (tk && nx.e) tk.esc = 1;
+      const tk = a.g ? st.tk[this.root(a.id)] : null; if (tk && nx.s >= tk.sev) { if (nx.s > tk.sev) tk.hist.push([a.c.t, nx.s]); tk.sev = nx.s; tk.title = nx.title; } if (tk && nx.e) tk.esc = 1;
       if (!silent) { this.recard(a, prev, nx); if (this.bps.has("change")) { this.now = a.c.t; return a; } }
     }
     return null;
@@ -801,6 +812,7 @@ const RT = {
   },
   render(full) {
     const d = this.d, st = this.st; if (!d) return;
+    if (full || Math.abs((this.now || 0) - (this.scrubAt || 0)) > (d.tmax - d.tmin) / 300) this.drawScrub();
     const dtt = new Date(this.now * 1000);
     $("#rt-clock").textContent = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(dtt);
     $("#rt-day").textContent = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long" }).format(dtt) + (this.playing ? ` · ${$("#rt-speed").selectedOptions[0].textContent}` : " · en pausa");
@@ -814,8 +826,8 @@ const RT = {
     const nmi = Object.values(st.cur).filter(c => d.ver[c.v] === "needs_more_info").length;
     $("#rt-now").innerHTML = `<div><b>${nf(st.recv)}</b><span>alertas recibidas</span></div><div><b>${nf(st.auto)}</b><span>resueltas por la IA</span></div><div class="${escN ? "hot" : ""}"><b>${escN}</b><span>incidentes en el N2</span></div><div><b>${nmi}</b><span>a la espera de más información</span></div>`;
     $("#rt-agg").textContent = st.agg ? `${nf(st.agg)} alertas de ruido resueltas sin mostrarlas una a una` : "";
-    const inc = tks.filter(([i, t]) => d.tickets[i] && (t.esc || d.tickets[i].kind === "incident")).sort((x, y) => y[1].esc - x[1].esc || y[1].sev - x[1].sev || y[1].last - x[1].last).slice(0, 14);
-    $("#rt-inc").innerHTML = inc.map(([i, t]) => { const tk = d.tickets[i]; const span = Math.max(1, (this.now - t.first)); const pts = [[t.first, t.hist.length ? t.hist[0][1] : t.sev], ...t.hist, [this.now, t.sev]];
+    const inc = tks.filter(([, t]) => d.tickets[t.tk] && (t.esc || t.n >= 2 || t.sev >= 3)).sort((x, y) => y[1].esc - x[1].esc || y[1].sev - x[1].sev || y[1].last - x[1].last).slice(0, 14);
+    $("#rt-inc").innerHTML = inc.map(([, t]) => { const tk = d.tickets[t.tk]; const span = Math.max(1, (this.now - t.first)); const pts = [[t.first, t.hist.length ? t.hist[0][1] : t.sev], ...t.hist, [this.now, t.sev]];
       const path = pts.map(([x, y], k) => `${k ? "L" : "M"}${(66 * (x - t.first) / span + 2).toFixed(1)},${(16 - y * 3.4).toFixed(1)}`).join(" ");
       return `<div class="inc" data-t="${tk.id}">${sv(d.sev[t.sev])}<div><div style="font-weight:${t.esc ? 650 : 400}">${esc(t.title || tk.title)}</div><div class="small muted">${t.n} alerta${t.n > 1 ? "s" : ""} hasta ahora${t.esc ? " · en el N2" : ""}</div></div><svg viewBox="0 0 70 18"><path d="${path}" fill="none" stroke="#000" stroke-width="1.5"/></svg></div>`; }).join("") || `<div class="small muted" style="padding:10px 0">Aún no hay incidentes.</div>`;
     $$("#rt-inc .inc").forEach(x => x.onclick = () => { this.pause(); openIncident(x.dataset.t); });
@@ -827,9 +839,11 @@ const RT = {
     for (let t = Math.floor(d.tmin / 86400) * 86400 - 7200; t < d.tmax; t += 86400) { const wd = wdMadrid.format(new Date((t + 43200) * 1000));
       if (wd === "Sat" || wd === "Sun") { c.fillStyle = "#f1f1f1"; c.fillRect(x(t), 0, 86400 / span * W, H); }
       if (wd === "Mon") { c.fillStyle = "#8a8a8a"; c.font = "10px Archivo, system-ui"; c.fillText(fmtDay.format(new Date((t + 43200) * 1000)), x(t) + 3, H - 2); } }
-    const bins = new Array(Math.ceil(W)).fill(0); d.alerts.forEach(a => bins[Math.min(bins.length - 1, Math.floor(x(a.t)))]++); const mx = Math.max(...bins);
+    // Solo lo que ya ha pasado: ni el volumen ni los escalados del futuro (la IA tampoco los conoce)
+    const now = this.now || d.tmin, bins = new Array(Math.ceil(W)).fill(0); d.alerts.forEach(a => { if (a.t <= now) bins[Math.min(bins.length - 1, Math.floor(x(a.t)))]++; }); const mx = Math.max(1, ...bins);
     c.fillStyle = "#bdbdbd"; bins.forEach((v, i) => { if (v) { const h = 3 + (H - 18) * Math.sqrt(v / mx); c.fillRect(i, H - 12 - h, 1, h); } });
-    c.fillStyle = "#000"; d.alerts.forEach(a => { if (a.a[2] || (a.c && a.c.f[2])) c.fillRect(x(a.t) - 1, 2, 2, 9); });
+    c.fillStyle = "#000"; d.alerts.forEach(a => { const te = a.a[2] ? a.t : (a.c && a.c.f[2] ? a.c.t : null); if (te !== null && te <= now) c.fillRect(x(te) - 1, 2, 2, 9); });
+    this.scrubAt = now;
   },
   renderBps() {
     const opts = [["escalate", "Algo que sube al N2"], ["critical", "Una crítica"], ["high", "Alta o crítica"], ["change", "Un cambio de criterio"]];
@@ -844,7 +858,7 @@ const RT = {
     const r = await api(`/api/replay/alert/${id}?at=arrival`); const f = r.final;
     const differs = f.verdict !== r.verdict || f.severity !== r.severity || f.escalate !== r.escalation.escalate;
     $("#sheeth").innerHTML = `<div><div class="d-top">${sv(r.severity)}<span class="sevword">${VERD[r.verdict]}, severidad ${SEVW[r.severity].toLowerCase()}</span><span class="mono muted">${r.alert_id}</span><span class="muted">${r.rule_id}, ${r.triage_ms} ms</span></div>
-      <h2 class="d-title" style="font-size:19px;margin:8px 0 0">${esc(r.title)}</h2><div class="small dim" style="margin-top:4px">Lo que sabía la IA al llegar la alerta, el ${when(r.created_at)}. Nada posterior.</div></div><button class="btn" id="shclose">Cerrar</button>`;
+      <h2 class="d-title" style="font-size:19px;margin:8px 0 0">${esc(r.title)}</h2><div class="small dim" style="margin-top:4px">Lo que sabía la IA al llegar la alerta, el ${when(r.created_at)}. Nada posterior: ni logs, ni alertas, ni informes de sandbox, vulnerabilidades, RRHH o inteligencia con fecha posterior. Solo dos excepciones, que son conocimiento de base: la prevalencia de dominios y binarios en la flota y el calendario de cambios aprobados.</div></div><button class="btn" id="shclose">Cerrar</button>`;
     $("#shclose").onclick = closeSheet;
     $("#sheetb").innerHTML = `${differs ? `<div class="inj" style="margin-bottom:14px"><b>↻</b><div>Con lo que pasó después, la IA reevaluó este caso: <b>${VERD[f.verdict]}, ${SEVW[f.severity].toLowerCase()}${f.escalate ? ", sube al N2" : ""}</b>. ${esc(f.title)}</div></div>` : ""}
       <p class="summary" style="margin-bottom:14px">${esc(r.summary)}</p>
@@ -991,7 +1005,7 @@ async function guide(i = 0, reload) {
       <div id="gsum"></div>
       <details class="sec"><summary class="small dim" style="cursor:pointer">Ver la alerta tal como llegó</summary><pre class="mono gpre">${esc(JSON.stringify(raw, null, 1))}</pre></details></section>
     <section><h4>El checklist de un N1, hecho por la IA</h4><div id="gck"></div><div id="gres"></div></section>
-    <section><h4>Lo que consulta la IA</h4><div class="trace" id="gtr"></div><div id="gvig" class="gvig"></div></section>`;
+    <section><h4>Lo que consulta la IA</h4><p class="small muted" style="margin:-4px 0 10px">Consultas a los datos de Tarvia hechas en local; llevan el nombre del endpoint equivalente de la API simulada.</p><div class="trace" id="gtr"></div><div id="gvig" class="gvig"></div></section>`;
   const tr = $("#gtr"), per = Math.max(1, Math.ceil(x.trace.length / x.checks.length)); let ti = 0;
   for (const c of x.checks) {
     if (!(await gw(550, run))) return;

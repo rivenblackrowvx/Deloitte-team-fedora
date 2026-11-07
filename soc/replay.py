@@ -14,7 +14,7 @@ import os
 import threading
 import time
 
-from . import engine, timeutil as T
+from . import correlate as CO, engine, timeutil as T
 from .data import LOG_SOURCES
 from .tools import Toolkit
 
@@ -33,6 +33,13 @@ class CausalView:
         self._ds = ds
         self.now = now
         self._ts = now.timestamp()
+        day = T.local(now).date().isoformat()
+        iso = T.iso(now)
+        # Lo que tiene fecha tampoco existe antes de tiempo: informes de sandbox, vulnerabilidades, RRHH e inteligencia
+        self.sandbox = {k: v for k, v in ds.sandbox.items() if str(v.get("analyzed_at") or "") <= iso}
+        self.vulns = {h: [v for v in vs if str(v.get("detectada") or "") <= day] for h, vs in ds.vulns.items()}
+        self.hr = {u: [e for e in es if str(e.get("fecha") or "") <= day] for u, es in ds.hr.items()}
+        self.ti = {k: v for k, v in ds.ti.items() if str(v.get("first_seen") or "") <= day}
 
     def __getattr__(self, k):
         return getattr(self._ds, k)
@@ -112,19 +119,40 @@ class Replay:
         order = [a for a in ds.alert_order if a in self.results]
         end = max(T.parse(ds.alerts[a]["created_at"]) for a in order)
         rows, changed = [], 0
+        # Para la reevaluación: qué alertas comparten entidad o IOC con cada una (llegan después = evidencia nueva)
+        by_key = {}
+        for aid in order:
+            for k in self.results[aid].get("links") or []:
+                by_key.setdefault(k, []).append(aid)
+        link_alerts = {aid: sorted({x for k in self.results[aid].get("links") or [] if len(by_key.get(k, ())) <= 200 for x in by_key[k] if x != aid},
+                                   key=lambda x: ds.alerts[x]["created_at"]) for aid in order}
+        seen_key = {}  # clave -> [(t, alerta núcleo)] llegadas hasta ahora
         for k, aid in enumerate(order):
             a = ds.alerts[aid]
             t_arr = T.parse(a["created_at"])
             arr = triage_at(ds, a, t_arr)
             fin = self.results[aid]
+            # Con qué alertas anteriores se une, sabiendo solo lo que se sabía al llegar
+            joins = []
+            if CO._is_core(arr):
+                for key in CO._keys(arr):
+                    if key.startswith("alert:"):
+                        joins.append(key.split(":", 1)[1])
+                        continue
+                    prev = seen_key.setdefault(key, [])
+                    typ = key.split(":", 1)[0]
+                    win = CO.WINDOWS.get(typ, CO.DEFAULT_WINDOW_DAYS) * 86400
+                    if prev and (len(prev) <= CO.HUB_LIMIT or typ == "sender") and t_arr.timestamp() - prev[-1][0] <= win:
+                        joins.append(prev[-1][1])
+                    prev.append((t_arr.timestamp(), aid))
             row = {"t": int(t_arr.timestamp()), "id": aid, "rule": a.get("rule_id"), "tk": tix.get(alert_ticket.get(aid), -1),
                    "a": [VER.index(arr["verdict"]), SEV.index(arr["severity"]), int(arr["escalation"]["escalate"]), round(arr["confidence"], 2)],
                    "at": arr["title"][:140]}
+            if CO._is_core(arr):
+                row["g"] = sorted(set(joins))[:6]  # agrupación causal: la interfaz une estas alertas al llegar
             if _key(arr) != _key(fin):
                 changed += 1
-                t_chk = min(t_arr + dt.timedelta(hours=24), end)
-                chk = triage_at(ds, a, t_chk)
-                when, why = (t_chk, "seguimiento a las 24 h") if _key(chk) == _key(fin) else (end, "revisión final con todo el periodo")
+                when, why = self._reevaluate(a, t_arr, end, fin, link_alerts)
                 row["c"] = {"t": int(when.timestamp()), "why": why, "f": [VER.index(fin["verdict"]), SEV.index(fin["severity"]), int(fin["escalation"]["escalate"]), round(fin["confidence"], 2)],
                             "ft": fin["title"][:140]}
             rows.append(row)
@@ -152,6 +180,24 @@ class Replay:
             json.dump(d, f, ensure_ascii=False)
         self.data, self.ready, self.progress = d, True, 1.0
         print(f"[replay] línea temporal lista en {d['built_s']} s; {changed} alertas cambian al llegar evidencia nueva")
+
+    def _reevaluate(self, a, t_arr, end, fin, link_alerts):
+        """Primer momento en que la evidencia disponible ya lleva al veredicto final: al llegar una alerta relacionada
+        (misma entidad o IOC) o en el seguimiento diario. Si no, en la revisión final con todo el periodo."""
+        ds = self.ds
+        cands = []
+        for x in link_alerts.get(a["alert_id"], [])[:40]:
+            tx = T.parse(ds.alerts[x]["created_at"])
+            if t_arr < tx <= end:
+                cands.append((tx, f"al llegar la alerta relacionada {x} ({ds.alerts[x].get('rule_id')})"))
+        d = 1
+        while t_arr + dt.timedelta(days=d) < end and d <= 30:
+            cands.append((t_arr + dt.timedelta(days=d), f"seguimiento diario (día {d})"))
+            d += 1
+        for when, why in sorted(cands, key=lambda c: c[0]):
+            if _key(triage_at(ds, a, when)) == _key(fin):
+                return when, why
+        return end, "revisión final con todo el periodo"
 
     def status(self):
         return {"ready": self.ready, "progress": self.progress, "error": self.error,
