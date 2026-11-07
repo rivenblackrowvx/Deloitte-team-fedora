@@ -102,7 +102,7 @@ const Funnel = {
     }
   },
   layout() {
-    const wrap = $("#funnelwrap"); const dpr = window.devicePixelRatio || 1;
+    const wrap = $("#funnelwrap"); const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const W = this.W = wrap.clientWidth, H = this.H = Math.max(200, wrap.clientHeight);
     this.cv.width = W * dpr; this.cv.height = H * dpr; this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const ov = this.ov, n = this.n, pad = 14, top = 30;
@@ -137,17 +137,22 @@ const Funnel = {
     f();
   },
   draw(pa, pb) {
+    // Rendimiento: en vez de cambiar el color 11.061 veces por fotograma, se agrupan los puntos en 13 tonos x 2 familias
+    // y se pinta cada grupo con una sola llamada.
     const c = this.ctx, W = this.W, H = this.H, ov = this.ov; c.clearRect(0, 0, W, H);
-    const ease = x => 1 - Math.pow(1 - x, 3);
+    const ease = x => 1 - Math.pow(1 - x, 3), L = 12;
+    const groups = [Array.from({ length: L + 1 }, () => new Path2D()), Array.from({ length: L + 1 }, () => new Path2D())], black = new Path2D();
     for (let i = 0; i < this.n; i++) {
       const a = ov.alerts[i], escd = this.esc[a[1]];
       if (pa < (this.sx[i] / W) * 0.75) continue;
       let q = 0; if (pb > 0) { const del = this.rand[i * 2 + 1] * 0.3 + (escd ? 0.22 : 0); q = ease(Math.max(0, Math.min(1, (pb - del) / 0.48))); }
-      const x = this.sx[i] + (this.ex[i] - this.sx[i]) * q, y = this.sy[i] + (this.ey[i] - this.sy[i]) * q, s = 2.2 + (this.sz[i] - 2.2) * q;
-      const g = escd ? 0 : Math.round(20 + ((this.tone[a[1]] ? 158 : 196) - 20) * q);
-      c.globalAlpha = escd ? 1 : 0.6 + 0.4 * q; c.fillStyle = `rgb(${g},${g},${g})`; c.fillRect(x, y, s, s);
+      const x = this.sx[i] + (this.ex[i] - this.sx[i]) * q, y = this.sy[i] + (this.ey[i] - this.sy[i]) * q, sz = 2.2 + (this.sz[i] - 2.2) * q;
+      if (escd) black.rect(x, y, sz, sz); else groups[this.tone[a[1]] ? 1 : 0][Math.round(q * L)].rect(x, y, sz, sz);
     }
-    c.globalAlpha = 1; c.fillStyle = "#000"; c.font = "600 13px Archivo, system-ui";
+    const start = 102;  // negro al 60 % sobre blanco: el «caos» inicial
+    [196, 158].forEach((tone, fam) => groups[fam].forEach((path, lv) => { const g = Math.round(start + (tone - start) * lv / L); c.fillStyle = `rgb(${g},${g},${g})`; c.fill(path); }));
+    c.fillStyle = "#000"; c.fill(black);
+    c.fillStyle = "#000"; c.font = "600 13px Archivo, system-ui";
     if (pb < 0.1) c.fillText("Así llegan del SIEM: cada punto es una alerta, colocada por fecha y por regla", 14, 18);
     if (pb > 0.9) {
       c.fillText(`${nf(this.noiseN)} alertas resueltas por la IA, agrupadas por motivo`, this.R1.x, 18);
@@ -185,11 +190,11 @@ function renderGantt() {
     if ((wd === "Sat" || wd === "Sun") && b > a) shade += `<i class="g-weekend" style="left:${pct(a)};width:${((b - a) / span * 100).toFixed(2)}%"></i>`;
     if (wd === "Mon" && d > t0 && (d - t0) / span < 0.94) ticks += `<span style="left:${pct(d)}">${fmtDay.format(new Date((d + 43200) * 1000))}</span>`;
   }
-  $("#gantt").innerHTML = `<div class="g-axis"><span>Trama: fines de semana, cuando nadie mira la consola</span><div class="ticks">${ticks}</div></div>` + T.map(t => {
+  $("#gantt").innerHTML = `<div class="g-axis"><span>Trama: fines de semana, cuando nadie mira la consola</span><div class="ticks">${ticks}</div></div><div class="g-body"><div class="g-shade"><div></div><div class="g-track">${shade}</div></div>` + T.map(t => {
     const pts = (byT[t.i] || []).map(a => `<i class="g-dot ${a[2] >= 4 ? "c" : ""}" style="left:${pct(a[0])}"></i>`).join("");
     const a = Date.parse(t.first) / 1000, b = Date.parse(t.last) / 1000;
-    return `<div class="g-row" data-t="${t.id}" title="${esc(t.title)}"><div class="g-lbl">${sv(t.severity)}<span>${esc(t.title.split(" ⟶ ").pop())}</span></div><div class="g-track">${shade}<i class="g-bar" style="left:${pct(a)};width:max(2px,${((b - a) / span * 100).toFixed(2)}%)"></i>${pts}</div></div>`;
-  }).join("");
+    return `<div class="g-row" data-t="${t.id}" title="${esc(t.title)}"><div class="g-lbl">${sv(t.severity)}<span>${esc(t.title.split(" ⟶ ").pop())}</span></div><div class="g-track"><i class="g-bar" style="left:${pct(a)};width:max(2px,${((b - a) / span * 100).toFixed(2)}%)"></i>${pts}</div></div>`;
+  }).join("") + `</div>`;
   $$("#gantt .g-row").forEach(r => r.onclick = () => openIncident(r.dataset.t));
 }
 
@@ -286,8 +291,8 @@ function renderCtx(t) {
       ${!A.users.length && !A.hosts.length && !A.customers.length ? `<span class="muted small">Sin entidades internas afectadas</span>` : ""}</section>
     ${t.notify && t.notify.length ? `<section><h4>A quién avisar</h4>${t.notify.map(n => `<div class="bul">${esc(n)}</div>`).join("")}</section>` : ""}
     <section><h4>Alertas del ticket</h4><div class="small muted" style="margin-bottom:4px">Abre una para ver cómo la investigó la IA, paso a paso.</div>
-      ${t.alerts.map(a => `<div class="arow" data-a="${a.alert_id}">${sv(a.severity)}<div><div style="font-weight:560">${esc(a.title)}</div><div class="muted small">${a.rule_id}, ${when(a.created_at)}</div></div><span class="muted small">${a.steps} pasos</span></div>`).join("")}
-      ${t.alerts_truncated ? `<div class="muted small">Se muestran las 300 primeras.</div>` : ""}</section>
+      ${t.alerts.slice(0, 60).map(a => `<div class="arow" data-a="${a.alert_id}">${sv(a.severity)}<div><div style="font-weight:560">${esc(a.title)}</div><div class="muted small">${a.rule_id}, ${when(a.created_at)}</div></div><span class="muted small">${a.steps} pasos</span></div>`).join("")}
+      ${t.alert_ids.length > 60 ? `<div class="muted small">Se muestran 60 de ${nf(t.alert_ids.length)}. Todas tienen la misma explicación: abre una para ver la traza.</div>` : ""}</section>
     ${t.enrichment.length ? `<section><h4>Inteligencia consultada</h4><table class="kv">${t.enrichment.slice(0, 16).map(e => `<tr><td class="mono">${esc(e.indicator)}</td><td class="small">${esc(e.result)}</td></tr>`).join("")}</table></section>` : ""}
     ${t.mitre.length ? `<section><h4>Técnicas MITRE ATT&CK</h4><div class="chips">${t.mitre.map(m => `<span class="tag mono">${esc(m)}</span>`).join("")}</div></section>` : ""}`;
   $$("#qctx [data-a]").forEach(r => r.onclick = () => openAlert(r.dataset.a));

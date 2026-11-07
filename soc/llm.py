@@ -197,6 +197,12 @@ if __name__ == "__main__":
     st = available()
     if not st["available"]:
         sys.exit(st["reason"])
+    # Pregenerar en segundo plano sin entorpecer el resto del portátil: prioridad mínima y como mucho un tercio de los núcleos
+    try:
+        os.nice(19)
+    except Exception:
+        pass
+    OPTIONS["num_thread"] = max(2, (os.cpu_count() or 6) // 3)
     ds = Dataset.load()
     if "--sim" in sys.argv:
         # Explicaciones del simulador que usa el guion de la demo (ui/demo.json, pasos «simulate»)

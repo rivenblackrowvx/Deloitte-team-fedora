@@ -71,7 +71,7 @@ def _brief(t):
 @app.get("/api/summary")
 def summary():
     m = S["metrics"]
-    return {**m, "mock_api": _mock_ok(), "llm": llm.available()["available"]}
+    return {**m, "mock_api": _mock_ok(), "llm": _cached_status("llm", llm.available)["available"]}
 
 
 @app.get("/api/overview")
@@ -196,11 +196,27 @@ def sample_alerts(n: int = 12):
 
 
 # ------------------------------------------------------------------------------------------- la persona decide
+_STATUS = {}
+
+
+def _cached_status(key, fn, ttl=10):
+    """Rendimiento: las comprobaciones de servicios externos se guardan unos segundos para no bloquear cada petición."""
+    import time as _t
+    hit = _STATUS.get(key)
+    if hit and _t.time() - hit[0] < ttl:
+        return hit[1]
+    val = fn()
+    _STATUS[key] = (_t.time(), val)
+    return val
+
+
 def _mock_ok():
-    try:
-        return requests.get(MOCK_API + "/containment/log", timeout=0.8).ok
-    except Exception:
-        return False
+    def check():
+        try:
+            return requests.get(MOCK_API + "/containment/log", timeout=0.8).ok
+        except Exception:
+            return False
+    return _cached_status("mock", check)
 
 
 @app.post("/api/tickets/{tid}/actions")
@@ -292,7 +308,7 @@ def _case(tid):
 
 @app.get("/api/llm/status")
 def llm_status():
-    return llm.available()
+    return _cached_status("llm", llm.available)
 
 
 def _stream_text(gen, tid=None, save=False):

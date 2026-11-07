@@ -61,7 +61,7 @@ main{position:relative;overflow:hidden}
 .btn.ghost{border-color:var(--fog)}
 .btn:disabled{opacity:.35;cursor:not-allowed}
 h4{font-size:12.5px;font-weight:700;margin:0 0 8px}
-.scroll{overflow:auto;min-height:0}
+.scroll{overflow:auto;min-height:0;contain:content}
 .empty{display:grid;place-items:center;height:100%;color:var(--ash);text-align:center;padding:30px}
 
 /* ---------- panel */
@@ -78,7 +78,8 @@ h4{font-size:12.5px;font-weight:700;margin:0 0 8px}
 .ov-bottom{display:grid;grid-template-columns:3fr 2fr;gap:0;min-height:0}
 .ov-bottom>section{min-height:0;display:grid;grid-template-rows:auto 1fr;padding:14px 28px 12px}
 .ov-bottom>section+section{border-left:1px solid var(--fog)}
-.gantt .g-row{display:grid;grid-template-columns:300px 1fr;align-items:center;height:26px;cursor:pointer}
+.g-body{position:relative}.g-shade{position:absolute;inset:0;display:grid;grid-template-columns:300px 1fr;pointer-events:none}.g-shade .g-track{height:100%}
+.gantt .g-row{position:relative;display:grid;grid-template-columns:300px 1fr;align-items:center;height:26px;cursor:pointer}
 .gantt .g-row:hover{background:var(--mist)}
 .g-lbl{display:flex;gap:7px;align-items:center;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:10px}
 .g-lbl span{overflow:hidden;text-overflow:ellipsis}
@@ -213,9 +214,9 @@ h4{font-size:12.5px;font-weight:700;margin:0 0 8px}
 .paste{padding:12px 14px;border-bottom:1px solid var(--fog);display:grid;gap:8px}
 .paste textarea{width:100%;height:110px;border:1px solid var(--fog);border-radius:6px;padding:8px;font:11.5px var(--mono);resize:vertical}
 .livehead{padding:18px 26px;border-bottom:1px solid var(--fog);display:flex;align-items:center;gap:12px}
-.scan{height:2px;background:linear-gradient(90deg,transparent,var(--ink),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:scan 1.1s linear infinite;flex:1;opacity:0}
+.scan{height:2px;flex:1;opacity:0;overflow:hidden;position:relative}.scan::before{content:"";position:absolute;inset:0 auto 0 0;width:40%;background:linear-gradient(90deg,transparent,var(--ink),transparent);animation:scan 1.1s linear infinite;will-change:transform}
 .scan.on{opacity:1}
-@keyframes scan{from{background-position:-40% 0}to{background-position:140% 0}}
+@keyframes scan{from{transform:translateX(-60%)}to{transform:translateX(160%)}}
 .verdict{padding:22px 22px 60px}
 .vcard{border:1px solid var(--ink);border-radius:8px;padding:16px 18px;animation:in .4s var(--ease)}
 .vcard .vbig{font-size:22px}
@@ -270,11 +271,11 @@ table.log td{padding:8px 10px;border-bottom:1px solid var(--mist);vertical-align
 .node{position:relative;justify-self:center;width:13px;height:13px;border-radius:50%;border:1.5px solid currentColor;background:var(--paper);z-index:1}
 .trk-row.sel .node{background:var(--ink)}
 .node.done{background:currentColor}
-.node.waiting{background:var(--dots);background-color:var(--paper);animation:pulse 1.6s ease-in-out infinite}
+.node.waiting{background:var(--dots);background-color:var(--paper);animation:pulse 1.6s ease-in-out infinite;will-change:opacity}
 .node.skipped{width:7px;height:7px;border-style:dotted}
 .node.pending{opacity:.7}
-@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(0,0,0,.35)}50%{box-shadow:0 0 0 6px rgba(0,0,0,0)}}
-.trk-row.sel .node.waiting{box-shadow:none;animation:none;border-color:var(--paper)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.trk-row.sel .node.waiting{animation:none;border-color:var(--paper)}
 .state{display:inline-flex;gap:6px;align-items:center;font-size:11.5px;font-weight:600;margin-top:5px}
 .state.human{background:var(--ink);color:var(--paper);padding:2px 7px;border-radius:4px}
 .trk-row.sel .state.human{background:var(--paper);color:var(--ink)}
