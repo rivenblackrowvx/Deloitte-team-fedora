@@ -72,12 +72,12 @@ async function loadOverview() {
   // KPIs
   const tiles = [
     [k.abiertos, "casos abiertos", "tracking"], [k.criticos_abiertos, "críticos abiertos", "tracking", k.criticos_abiertos > 0], [k.esperando_aprobacion, "esperando tu aprobación", "tracking", k.esperando_aprobacion > 0],
-    [k.escalados_n2, "escalados al N2, abiertos", "investigation"], [k.autocerradas, "alertas cerradas por la IA con su argumento", "queue"], [k.pct_auto, "resuelto sin humano", null, false, "pct"],
+    [k.escalados_n2, "escalados al N2, abiertos", "investigation"], [k.autocerradas, `alertas cerradas por la IA con su argumento (${String(k.pct_cerradas).replace(".", ",")} %)`, "queue"], [k.pct_sin_escalar, `no llegan al N2 (${nf(k.documentadas)} son ataques documentados sin escalar)`, null, false, "pct"],
     [k.pct_fp, `falsos positivos (${nf(k.fp)} alertas)`, "queue", false, "pct"], [k.ms_medio, `ms de triaje por alerta (p95 ${String(k.ms_p95).replace(".", ",")} ms)`, null, false, "dec"], [k.alertas_min, "alertas por minuto de la IA", null],
-    [k.acuerdo, `acuerdo IA–analista (${k.validaciones} validaciones)`, "simulator", false, "pct"], [k.acciones, "acciones ejecutadas", "actions"], [k.alertas, `alertas en 4 semanas, ${k.tickets} tickets`, "queue"],
+    k.revisiones ? [k.revisiones_ok, `de ${k.revisiones} revisiones de analistas coinciden con la IA`, "simulator"] : [`${k.regresion_ok}/${k.regresion_n}`, "casos de regresión del equipo (sin revisiones de analistas aún)", "simulator", false, "txt"], [k.acciones, "acciones ejecutadas", "actions"], [k.alertas, `alertas en 4 semanas, ${k.tickets} tickets`, "queue"],
   ];
   $("#kpis").innerHTML = tiles.map(([v, l, go, hot]) => `<div class="kpi ${hot ? "alert" : ""}" ${go ? `data-go="${go}"` : ""}><b>0</b><span>${esc(l)}</span></div>`).join("");
-  $$("#kpis .kpi b").forEach((b, i) => { const [v, , , , f] = tiles[i]; if (f === "dec") { b.textContent = String(v).replace(".", ","); return; } setNum(b, v, f === "pct"); });
+  $$("#kpis .kpi b").forEach((b, i) => { const [v, , , , f] = tiles[i]; if (f === "dec") { b.textContent = String(v).replace(".", ","); return; } if (f === "txt") { b.textContent = v; return; } setNum(b, v, f === "pct"); });
   $$("[data-go]").forEach(x => x.onclick = () => setView(x.dataset.go));
   // Necesita tu atención
   const wf = await api("/api/workflow?filter=human");
@@ -265,8 +265,9 @@ function mathSteps(rat) {
 }
 function actRow(t, a, i, dark) {
   const done = (t.executed_actions || []).find(x => x.action === a.action && x.target === a.target);
-  const label = a.requires_approval ? (a.api ? "Aprobar y ejecutar" : "Aprobar") : (a.api ? "Ejecutar" : "Registrar");
-  return `<div class="act" data-row="${i}"><div><b>${esc(a.action.replace(/_/g, " "))}</b> <span class="mono">${esc(a.target)}</span><small>${esc(a.justification || "")}${a.requires_approval ? ` Aprueba: ${esc(a.approver || "N2")}.` : ""}</small></div>
+  const fail = !done && [...(t.failed_actions || [])].reverse().find(x => x.action === a.action && x.target === a.target);
+  const label = fail ? "Reintentar" : a.requires_approval ? (a.api ? "Aprobar y ejecutar" : "Aprobar") : (a.api ? "Ejecutar" : "Registrar");
+  return `<div class="act" data-row="${i}"><div><b>${esc(a.action.replace(/_/g, " "))}</b> <span class="mono">${esc(a.target)}</span><small>${esc(a.justification || "")}${a.requires_approval ? ` Aprueba: ${esc(a.approver_named || a.approver || "N2")}.` : ""}${a.business_impact ? ` Impacto: ${esc(a.business_impact)}` : ""}${fail ? ` <b>No se ejecutó: ${esc(fail.result)}</b>` : ""}</small></div>
     <div>${done ? `<span class="done">${esc(String(done.result).startsWith("ok") ? "Hecho" : done.result)}, ${esc(done.approver)}</span>` : `<button class="btn ${dark ? "solid" : ""}" data-i="${i}">${label}</button>`}</div></div>`;
 }
 async function openTicket(id) {
@@ -281,7 +282,7 @@ async function openTicket(id) {
     ${t.injection && t.injection.length ? `<div class="inj"><b>!</b><div>Los datos contienen texto que intenta dar órdenes al sistema: <q>${esc(t.injection[0].excerpt.replace(/<[^>]+>/g, " ").slice(0, 200))}…</q><br>El sistema lo trata como dato, no lo obedece y lo cuenta como prueba de ataque.</div></div>` : ""}
     <div class="decide">
       <div class="ai"><h4>Lo que ha decidido la IA</h4>
-        <div class="vbig">${VERD[t.verdict]}</div><div class="muted small">Confianza ${Math.round(t.confidence * 100)} %</div><div class="conf"><i data-w="${t.confidence * 100}"></i></div>
+        <div class="vbig">${VERD[t.verdict]}</div><div class="muted small" title="La asigna el investigador según el camino que sigue y la evidencia que encuentra. No es una probabilidad calibrada.">Confianza del investigador ${Math.round(t.confidence * 100)} %</div><div class="conf"><i data-w="${t.confidence * 100}"></i></div>
         ${prioHTML(t.priority, t.severity)}
         <div class="math">${mathSteps(t.severity_rationale)}</div>
         <div class="esc">${t.escalation.escalate ? `<b>Sube a ${esc(t.escalation.to)}.</b> ${esc(t.escalation.reason)}` : `<b>No necesita a nadie.</b> Se cierra con su argumento y entra en la revisión diaria en lote.`}</div>
@@ -668,8 +669,8 @@ async function simAI(x) {
   catch (e) { out.innerHTML = `<p class="small">${esc(e.message)}</p>`; }
 }
 function metricTiles(m) {
-  return `<div class="mtiles"><div><b>${String(m.pct_automatizado).replace(".", ",")} %</b><span>resuelto sin humano (${m.resueltas_sin_humano} de ${m.alertas})</span></div><div><b>${String(m.horas_n1_ahorradas).replace(".", ",")} h</b><span>de N1 ahorradas (supuesto: ${m.min_por_alerta_supuesto} min por alerta)</span></div>
-    <div><b>${m.acierto_veredicto != null ? String(m.acierto_veredicto).replace(".", ",") + " %" : "—"}</b><span>acierto de veredicto (${m.con_etiqueta} con referencia)</span></div><div><b>${m.acierto_escalado != null ? String(m.acierto_escalado).replace(".", ",") + " %" : "—"}</b><span>acierto al decidir si escalar</span></div></div>`;
+  return `<div class="mtiles"><div><b>${String(m.pct_cerradas_por_ia).replace(".", ",")} %</b><span>cerradas por la IA con su argumento (${m.cerradas_por_ia} de ${m.alertas}); no suben al N2 ${String(m.pct_sin_escalar).replace(".", ",")} %</span></div><div><b>${String(m.horas_n1_ahorradas).replace(".", ",")} h</b><span>de N1 ahorradas (supuesto: ${m.min_por_alerta_supuesto} min por alerta)</span></div>
+    <div><b>${m.acierto_veredicto != null ? String(m.acierto_veredicto).replace(".", ",") + " %" : "—"}</b><span>acierto de veredicto (${m.con_etiqueta} con referencia${m.de_regresion ? `, ${m.de_regresion} de ellas son casos de regresión del equipo` : ""})</span></div><div><b>${m.acierto_escalado != null ? String(m.acierto_escalado).replace(".", ",") + " %" : "—"}</b><span>acierto al decidir si escalar</span></div></div>`;
 }
 function simMany(r, base) {
   const m = r.metrics;
@@ -1007,7 +1008,7 @@ async function guide(i = 0, reload) {
   for (let k = 0; k <= lv; k++) { if (!(await gw(130, run))) return; $(`#gres .c[data-k="${k}"]`).classList.add("on"); }
   if (!(await gw(250, run))) return;
   const why = x.escalate ? x.escalate_reason : (x.checks.find(c => c.reduces) || {}).line || x.reasoning[0] || x.summary;
-  $("#gres").insertAdjacentHTML("beforeend", `<div class="gverd">${sv(x.severity)}<div><div class="gv">${VERD[x.verdict]} · ${SEVW[x.severity]}</div><div class="small dim">Confianza de la IA ${Math.round(x.confidence * 100)} %: es otra cosa que la gravedad</div><div class="conf"><i style="width:${Math.round(x.confidence * 100)}%"></i></div></div><div class="gpri"><b>${x.priority}</b><span>de 100 de prioridad</span></div></div>
+  $("#gres").insertAdjacentHTML("beforeend", `<div class="gverd">${sv(x.severity)}<div><div class="gv">${VERD[x.verdict]} · ${SEVW[x.severity]}</div><div class="small dim" title="La asigna el investigador según el camino que sigue y la evidencia que encuentra. No es una probabilidad calibrada.">Confianza del investigador ${Math.round(x.confidence * 100)} % (no calibrada; es otra cosa que la gravedad)</div><div class="conf"><i style="width:${Math.round(x.confidence * 100)}%"></i></div></div><div class="gpri"><b>${x.priority}</b><span>de 100 de prioridad</span></div></div>
     <details class="pfac" style="margin-top:6px"><summary>Cómo se calcula la prioridad</summary><div>La severidad ${SEVW[x.severity].toLowerCase()} fija la franja ${x.priority_band[0]}–${x.priority_band[1]}.</div>${x.priority_factors.map(f => `<div>+${f.points} de ${f.max}: ${esc(f.factor)} (${esc(f.detail)})</div>`).join("")}</details>
     <div class="small gtime">La IA: ${String(x.triage_ms).replace(".", ",")} ms · Un N1 a mano: ${nmin(x.n1_min)} <span class="muted">(estimación)</span></div>
     <div class="cardx gdec"><div class="gwho">${x.escalate ? `<span class="tag ink">Necesita una persona</span> <span>Sube a ${esc(x.escalate_to)}</span>` : x.verdict === "needs_more_info" ? `<span class="tag ink">Necesita una persona</span> <span>Falta información para decidir</span>` : `<span class="tag">Lo resuelve la IA</span> <span>sin intervención humana</span>`}</div>
@@ -1025,7 +1026,8 @@ async function guide(i = 0, reload) {
 }
 async function guideReport() {
   ++G.run; G.rep = true; G.play = false;
-  try { G.items = (await api("/api/defensa/demo")).items; } catch (e) { return toast(e.message); }
+  let hs = {};
+  try { [G.items, hs] = await Promise.all([api("/api/defensa/demo").then(d => d.items), api("/api/summary").then(d => d.headline).catch(() => ({}))]); } catch (e) { return toast(e.message); }
   G.items.forEach((_, k) => G.seen.add(k));
   $("#gdbox").hidden = false; gBar("Informe de la demo");
   const it = G.items, n = it.length, cnt = f => it.filter(f).length;
@@ -1044,7 +1046,7 @@ async function guideReport() {
     <div style="display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap"><div><h2 class="vt">Informe de la demo</h2><p class="small dim">${n} alertas de la defensa, analizadas por la IA con el mismo motor que el resto del SOC.</p></div>
       <div class="gnp" style="display:flex;gap:8px"><button class="btn" id="gjson">Exportar JSON</button><button class="btn" id="gpdf">Imprimir o guardar en PDF</button><button class="btn solid" id="gagain">Repetir la demo</button></div></div>
     <div class="defsum g6"><div><b>${n}</b><span>alertas analizadas</span></div><div class="${tp ? "hot" : ""}"><b>${tp}</b><span>incidentes reales</span></div><div><b>${disc}</b><span>descartadas (falsos positivos y actividad autorizada)</span></div>
-      <div><b>${hum}</b><span>necesitan a una persona</span></div><div><b>${auto} %</b><span>resuelto sin intervención humana</span></div><div><b>${String(Math.round(msIA * 10) / 10).replace(".", ",")} ms</b><span>la IA, frente a ${nmin(minN1)} de un N1 a mano (estimación)</span></div></div>
+      <div><b>${hum}</b><span>necesitan a una persona</span></div><div><b>${Math.round(disc / n * 100)} %</b><span>cerradas por la IA con su argumento (no suben al N2: ${auto} %)</span></div><div><b>${String(Math.round(msIA * 10) / 10).replace(".", ",")} ms</b><span>la IA, frente a ${nmin(minN1)} de un N1 a mano (estimación)</span></div></div>
     <h3 class="gh">Ranking por prioridad</h3>
     <table class="def"><thead><tr><th>Prioridad</th><th>Severidad</th><th>Alerta</th><th>Veredicto</th><th>Confianza</th><th>Acción</th><th>Decisión</th><th>Revisión humana</th></tr></thead><tbody>
     ${rank.map(x => `<tr data-k="${it.indexOf(x)}"><td><div class="rbar"><b>${x.priority}</b><div><i style="width:${x.priority}%"></i></div></div></td><td>${sv(x.severity)} ${SEVW[x.severity]}</td><td><b style="font-weight:600">${esc(x.rule_name)}</b><div class="small muted mono">${esc(x.original_id)}</div></td><td>${VERD[x.verdict]}</td><td>${Math.round(x.confidence * 100)} %</td>
@@ -1059,12 +1061,12 @@ async function guideReport() {
     ${need.length ? `<h3 class="gh">Donde hace falta una persona</h3><div class="gcards">${need.map(x => `<div class="cardx ${x.review && !x.review.agree ? "gdisc" : ""}" data-k="${it.indexOf(x)}"><div class="small muted">${sv(x.severity)} ${SEVW[x.severity]} · ${esc(x.rule_name)}</div><b>${esc(x.title)}</b>
       <p class="small">La IA dice: ${VERD[x.verdict]}. ${needsHuman(x) ? "Por qué necesita una persona: " + esc(x.escalate ? x.escalate_reason : "falta información") : ""}${x.questions.length ? " Pendiente: " + esc(x.questions[0]) : ""}</p>
       ${x.review && !x.review.agree ? `<p class="small"><b>La persona discrepa:</b> ${VERD[x.review.verdict]}${x.review.note ? ". " + esc(x.review.note) : ""}</p>` : ""}</div>`).join("")}</div>` : ""}
-    <h3 class="gh">Conclusión</h3><p class="gconc">La IA ha analizado las ${n} alertas en ${String(Math.round(msIA * 10) / 10).replace(".", ",")} ms y ha resuelto sola ${n - hum} (${auto} %): ${disc} descartadas con su motivo y ${n - hum - disc} documentadas sin escalar. Ha subido a una persona ${hum}, que es donde la política exige criterio humano: incidentes graves, acciones de contención y casos sin información suficiente.${rv.length ? ` La revisión humana coincide en ${agree} de ${rv.length}.` : ""} En el dataset completo, la misma IA resuelve el 99,2 % sin intervención, por encima del objetivo del 80 %.</p>
+    <h3 class="gh">Conclusión</h3><p class="gconc">La IA ha analizado las ${n} alertas en ${String(Math.round(msIA * 10) / 10).replace(".", ",")} ms. Ha cerrado ${disc} con su argumento (falsos positivos o actividad autorizada), ha documentado ${n - hum - disc} sin escalar (ataques bloqueados o de poco impacto, que van a la revisión en lote) y ha subido ${hum} a una persona, que es donde la política exige criterio humano: incidentes graves, acciones de contención y casos sin información suficiente.${rv.length ? ` La revisión humana coincide en ${agree} de ${rv.length}.` : " Aún no hay revisión humana de estas alertas."}${hs.pct_alertas_cerradas_sin_humano != null ? ` En el dataset completo, con el mismo motor, el ${String(hs.pct_alertas_cerradas_sin_humano).replace(".", ",")} % de las alertas se cierra con su argumento y el ${String(hs.pct_alertas_sin_escalar).replace(".", ",")} % no llega al N2.` : ""}</p>
   </div>`;
   $$("#gdbody [data-k]").forEach(r => r.onclick = () => guide(+r.dataset.k));
   $("#gagain").onclick = () => { G.seen.clear(); G.play = true; guide(0); };
   $("#gpdf").onclick = () => window.print();
-  $("#gjson").onclick = () => { const blob = new Blob([JSON.stringify({ generado: new Date().toISOString(), resumen: { alertas: n, prioridad_media: Math.round(it.reduce((a, x) => a + x.priority, 0) / n), incidentes: tp, descartadas: disc, necesitan_persona: hum, pct_sin_humano: auto, ms_ia: msIA, min_n1_estimados: minN1, revisadas: rv.length, coinciden: agree }, alertas: it.map(({ trace, raw, ...x }) => x) }, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "informe_demo_defensa.json"; a.click(); };
+  $("#gjson").onclick = () => { const blob = new Blob([JSON.stringify({ generado: new Date().toISOString(), resumen: { alertas: n, prioridad_media: Math.round(it.reduce((a, x) => a + x.priority, 0) / n), incidentes: tp, descartadas: disc, necesitan_persona: hum, pct_sin_escalar: auto, pct_cerradas_por_ia: Math.round(disc / n * 100), ms_ia: msIA, min_n1_estimados: minN1, revisadas: rv.length, coinciden: agree }, alertas: it.map(({ trace, raw, ...x }) => x) }, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "informe_demo_defensa.json"; a.click(); };
 }
 document.addEventListener("keydown", e => {
   if ($("#gdbox").hidden || S.view !== "defensa" || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;

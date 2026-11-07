@@ -44,6 +44,7 @@ ACTIONS = {
 }
 
 # Servicios legítimos de uso dual: no se bloquean globalmente sin N2 (política 4)
+OT_INDUSTRIAL_PORTS = {502, 102, 44818, 2222, 4840, 20000, 47808, 1911, 789, 9600}  # Modbus, S7, EtherNet/IP, OPC UA, DNP3, BACnet…
 DUAL_USE = {"mega.nz", "mega.io", "anydesk.com", "download.anydesk.com", "wetransfer.com", "dropbox.com",
             "drive.google.com", "teamviewer.com", "github.com", "pastebin.com", "transfer.sh", "ngrok.io",
             "storage.googleapis.com", "amazonaws.com", "cloudfront.net", "akamaized.net", "googleapis.com"}

@@ -51,9 +51,20 @@ def web_injection(ctx):
     # Actividad posterior de la IP: ¿alguna respuesta 2xx en rutas sensibles o login correcto?
     later = ctx.tk.logs("ip:" + ip, ctx.t - C.H, ctx.t + 24 * C.H, "waf", label="otras peticiones de la IP (±24 h)",
                         where=lambda e: str(e.get("status")).startswith("2") and e.get("rule_id"))
+    p0 = path.split("?")[0]
+    real = p0 in C.served_paths(ctx)
+    if blocked and not later and not vuln_hit and real:
+        ctx.fact("blocked_no_effect")
+        ctx.reason(f"Ataque automatizado ({ev.get('rule_msg')}, {ev.get('hits')} peticiones) contra {p0}, un endpoint real de la tienda (responde con normalidad a clientes); "
+                   f"el WAF bloqueó todo ({', '.join(statuses) or '403'}) y la IP no consiguió ninguna respuesta válida. Como la ruta existe, no se aplica el criterio de ruta inexistente: solo −1 por el bloqueo.")
+        ctx.verdict("true_positive", 0.9, f"{ev.get('rule_msg')} bloqueado por el WAF contra el endpoint real {p0}")
+        ctx.pattern("scan-real:" + str(ev.get("rule_id")) + "|" + p0[:40], f"Ataque bloqueado contra el endpoint real {p0[:40]}")
+        ctx.r.summary = f"{ip} ({ipp.get('as_org') or 'origen externo'}) lanzó {ev.get('hits')} peticiones {ev.get('rule_msg')} contra {p0}, que existe. El WAF las bloqueó todas y no hay actividad posterior."
+        ctx.action("notify", "Equipo de e-commerce", f"Comprobar que {p0} no es vulnerable a {ev.get('rule_msg')}: hoy lo para el WAF", requires_approval=False)
+        return
     if blocked and not later and not vuln_hit:
         ctx.fact("blocked_no_effect"); ctx.fact("noise_floor")
-        ctx.reason(f"Escaneo automatizado ({ev.get('rule_msg')}, {ev.get('hits')} peticiones) contra {path}, ruta que no existe en la tienda; el WAF bloqueó todo ({', '.join(statuses) or '403'}) y la IP no consiguió ninguna respuesta válida.")
+        ctx.reason(f"Escaneo automatizado ({ev.get('rule_msg')}, {ev.get('hits')} peticiones) contra {path}, ruta que no existe en la tienda (en los logs del WAF nunca ha respondido a un cliente); el WAF bloqueó todo ({', '.join(statuses) or '403'}) y la IP no consiguió ninguna respuesta válida.")
         ctx.verdict("true_positive", 0.9, f"Escaneo oportunista de Internet ({ev.get('rule_msg')}) bloqueado por el WAF")
         ctx.pattern("scan:" + str(ev.get("rule_id")) + "|" + path[:40], f"Escaneo bloqueado: {ev.get('rule_msg')} en {path[:40]}")
         ctx.r.summary = f"{ip} ({ipp.get('as_org') or 'origen externo'}) lanzó {ev.get('hits')} peticiones {ev.get('rule_msg')} a {path}. El WAF devolvió 403 a todas y no hay actividad posterior. Ruido de Internet sin impacto."

@@ -4,12 +4,16 @@ Sistema que recibe cada alerta del SIEM de Tarvia, la investiga con los datos di
 (siguiendo los runbooks), decide veredicto y severidad con la matriz de la política, agrupa las alertas del mismo ataque,
 reconstruye la cadena de ataque de lo escalado y propone la contención, que solo se ejecuta con aprobación humana.
 
-**Resultado sobre el dataset completo:** 11.061 alertas → **68 tickets** en ~33 s:
+**Resultado sobre el dataset completo:** 11.061 alertas → **68 tickets**, en un tiempo de entre 30 s y 1,5 min según el equipo:
 - 14 incidentes, de los que 12 se escalan a N2 con informe de investigación;
+- 1 lote de credential stuffing frenado por el rate limit que también sube al N2, porque la política obliga a escalar todo verdadero positivo alto;
 - 51 lotes de ruido, cerrados con su argumento;
 - 3 tickets individuales.
 
-Así, el 99,2 % de las alertas se resuelve sin intervención humana y el N2 solo ve 83.
+Lo que eso significa, con cada cifra por su nombre:
+- **58,5 % cerradas por la IA con su argumento** (6.470): falsos positivos y actividad autorizada, citando el cambio o el flujo.
+- **40,1 % documentadas sin escalar** (4.434): verdaderos positivos que la política no manda al N2, como ataques bloqueados sin efecto (escaneos parados por el WAF, antivirus, rate limit) o campañas de phishing. No son «sin humano»: van a la revisión diaria en lote y, en modo Asistido, purgar una campaña lo lanza una persona con un clic.
+- **1,4 % sube al N2** (157 alertas en 13 tickets). Dicho al revés, el 98,6 % no llega al N2: esa es la reducción de carga del N2, no el porcentaje que nadie mira.
 
 ## Instalación paso a paso (para que os funcione exactamente igual)
 
@@ -89,7 +93,7 @@ cd $HOME\hackathon\tarvia-soc-ai
 ```
 La primera vez tarda 1 o 2 minutos, porque indexa 814.471 eventos y crea `out/cache/`; las siguientes, segundos. Tiene que terminar con estas dos líneas (los segundos pueden variar):
 ```
-46 veredictos, 8 agrupaciones y 6 reglas de ruido comprobadas · 11061 alertas → 68 tickets (12 escalados) en 30 s
+47 veredictos, 9 agrupaciones, 6 reglas de ruido y 6 criterios de política comprobados · 11061 alertas → 68 tickets (13 escalados) en 30 s
 OK: todo el criterio esperado se cumple
 ```
 Si sale otra cifra, el dataset no está en el commit `5d75692` o no está en la carpeta de al lado (repite el paso 2).
@@ -202,7 +206,7 @@ Para ensayar hoy, en la pestaña vacía pulsa **Ensayar con 10 alertas reales de
 - un antivirus que bloqueó;
 - una inyección bloqueada por el WAF;
 - Excel abriendo SAP (falso positivo);
-- el proveedor Logisoft, un caso ambiguo que pasa a una persona.
+- el proveedor Logisoft: un acceso desde un origen nuevo de madrugada que coincide con el túnel DNS de WMS01. La IA lo da por verdadero positivo y lo pasa a una persona, que debe confirmarlo con Logisoft.
 
 Como ya estaban en el dataset, cada una indica en qué ticket se trió allí. Las notas de Vigía de estas 10 ya vienen guardadas en `out/llm_cache.json`, así que el ensayo sale igual sin API ni Ollama.
 
@@ -268,10 +272,10 @@ La trama también marca lo que ninguna regla detectó.
 |---|---|
 | Defensa | Carga las alertas nuevas del día de la defensa (y sus logs, si los hay) y las presenta una a una, con su relación con lo que ya conocemos. Ver «Día de la defensa» |
 | Tiempo real | Reproduce los 814.471 logs y las 11.061 alertas en orden cronológico, de 3 días/s a tiempo real. **La IA solo ve el pasado**: cada alerta se tría al llegar, con lo ocurrido hasta ese segundo, y se reevalúa cuando llega evidencia nueva. Se puede pausar en cualquier alerta, ir alerta a alerta, saltar en la línea temporal y parar automáticamente (algo que sube al N2, una crítica, un cambio de criterio, una regla o un usuario). Muestra el caudal de logs por fuente, cómo trabaja la IA cada alerta, su criticidad, los incidentes que se van formando y las notas de Vigía |
-| Panel (dashboard) | «Siguiente por prioridad real» con botón para atenderlo, **modo de la IA** (Auto / Asistido / Manual, con efecto real: en Auto la IA ejecuta sola lo que la política permite al N1; en Manual no cierra nada), estado de la IA generativa (latencia y plan B), 12 KPIs (abiertos, críticos, esperando aprobación, escalados, cerradas por la IA, % automático, % falsos positivos, ms de triaje, ritmo, acuerdo IA–analista, acciones, totales), el embudo, «Necesita tu atención», alertas por día, abiertos por severidad, tiempo de triaje frente al SLA, qué decide la IA, incidentes correlados con «Investigar» y qué hace la IA con cada regla |
+| Panel (dashboard) | «Siguiente por prioridad real» con botón para atenderlo, **modo de la IA** (Auto / Asistido / Manual, con efecto real: en Auto la IA ejecuta sola lo que la política permite al N1; en Manual no cierra nada), estado de la IA generativa (latencia y plan B), 12 KPIs (abiertos, críticos, esperando aprobación, escalados, cerradas por la IA con su argumento, % que no llega al N2, % falsos positivos, ms de triaje, ritmo, revisiones de analistas, o los casos de regresión mientras no haya ninguna, acciones, totales), el embudo, «Necesita tu atención», alertas por día, abiertos por severidad, tiempo de triaje frente al SLA, qué decide la IA, incidentes correlados con «Investigar» y qué hace la IA con cada regla |
 | Seguimiento | Cada caso, fase a fase (recepción, comprensión, contexto, enriquecimiento, correlación, veredicto, decisión, contención, investigación y cierre). Muestra qué se ha comprobado, qué falta y si espera a una persona o sigue solo. Al abrir un caso, cada fase con sus comprobaciones, las aprobaciones pendientes y Vigía |
-| Simulador | Ataques reales y ruido de la base de datos, búsqueda por regla o texto, y variaciones «¿y si…?» (origen desde Tor, sin cambio aprobado, bloqueado, texto que manipula a la IA, sin evidencias). Para cada caso: criterios, indicadores, recomendaciones, priorización y comparación con la decisión del analista. «Validar» calcula el acierto y la matriz de confusión frente a los casos revisados (`soc/labels.json`) y a las decisiones que guardan los analistas |
-| Panel (embudo) | El embudo animado: las 11.061 alertas caen al gris (resueltas, agrupadas por motivo) o vuelan en negro a los 12 incidentes del N2. Debajo, los incidentes sobre las 4 semanas (fines de semana en trama, cuando nadie mira la consola) y qué hace la IA con cada regla. Todo es clicable |
+| Simulador | Ataques reales y ruido de la base de datos, búsqueda por regla o texto, y variaciones «¿y si…?» (origen desde Tor, sin cambio aprobado, bloqueado, texto que manipula a la IA, sin evidencias). Para cada caso: criterios, indicadores, recomendaciones, priorización y comparación con la decisión del analista. «Validar» calcula el acierto y la matriz de confusión frente a los casos revisados (`soc/labels.json`) y a las decisiones que guardan los analistas. Los 46 casos de `labels.json` son los mismos del test: sirven de **regresión**, no de validación independiente |
+| Panel (embudo) | El embudo animado: las 11.061 alertas caen al gris (resueltas, agrupadas por motivo) o vuelan en negro a los tickets que suben al N2. Debajo, los incidentes sobre las 4 semanas (fines de semana en trama, cuando nadie mira la consola) y qué hace la IA con cada regla. Todo es clicable |
 | Cola | Tres columnas: tickets ordenados por **prioridad de 0 a 100**, con los niveles de criticidad arriba (clic en uno para filtrar desde su franja) y un deslizador de prioridad mínima; detalle con «Lo que ha decidido la IA» (con la prioridad y cómo se calcula) frente a «Lo que decides tú» (aprobaciones con nombre); contexto (afectados, alertas con su traza, inteligencia, MITRE) |
 | Investigar | La cadena de ataque en carriles por fuente, con el tiempo comprimido, más el plan de contención ejecutable, a quién avisar y los huecos de detección |
 | En directo | Pega o elige una alerta y mira cómo se escribe la investigación paso a paso hasta el veredicto |
@@ -370,7 +374,7 @@ alerta ─► investigador de su regla (runbook en código) ─► veredicto + e
    - PRINT01 comprometido desde el 10/10, con 49 balizas a C2;
    - el implante y el volcado SQL de clientes en WMS01;
    - el reconocimiento de `svc_backup` en BACKUP01;
-   - las 14 cuentas de cliente comprometidas sin alerta.
+   - en el credential stuffing, los miles de intentos de login desde 18 IPs que no dispararon ninguna alerta.
 4. **Respuesta**: plan de contención con aprobador e impacto de negocio, ejecutado en la API simulada solo con aprobación.
 
 ## Honestidad: lo que no resuelve
@@ -379,9 +383,16 @@ alerta ─► investigador de su regla (runbook en código) ─► veredicto + e
 - **Criterios afinados con este dataset**. Algunos patrones de ruido (dominios de telemetría, servicios de reputación DNS, el script de SCCM) se reconocen por prevalencia y firma, que es genérico. Aun así, en otro entorno habría que recalibrar umbrales y listas.
 - **Reglas desconocidas**: no se cierran nunca a ciegas. Se enriquecen y quedan en `needs_more_info` para un humano.
 - **Severidad de los lotes**: es la máxima de sus alertas, es decir, conservadora. Un lote de PUA bloqueado puede salir `medium` porque contiene una alerta de un VIP.
-- **Ticket de ejemplo de la organización**: baja dos niveles en un escaneo bloqueado, aunque la política dice como máximo uno. Lo seguimos (*ruido de fondo → informational*) y lo indicamos en el cálculo de cada ticket.
-- **Vigía (LLM local)**: en un portátil sin GPU es lento (unos 3-4 tokens/s), así que en la demo se usan análisis pregenerados. Con GPU va en tiempo real. El motor no depende de él y sus decisiones son deterministas y auditables.
-- **Dataset**: hay artefactos que no sobreinterpretamos, como cuentas dadas de baja que siguen con actividad de fondo. Lo señalamos como fallo del control de bajas, no como incidente.
+- **Un nivel de ajuste como máximo** (política, apartado 2). La única excepción es la del ticket de ejemplo de la organización: un escaneo bloqueado contra una **ruta que no existe** baja a informational. Antes de aplicarla, se comprueba en los logs del WAF que esa ruta nunca ha respondido a un cliente. Si la ruta existe, como en las 692 inyecciones SQL contra `/api/v1/products`, solo baja un nivel. El credential stuffing y el password spraying bloqueados también bajan solo un nivel: el stuffing queda en alta y, por política, sube al N2.
+- **OT**: que el origen sea ENG-WS01 o WMS01 no basta para darlo por autorizado. Además tiene que usar solo puertos industriales (Modbus, S7, EtherNet/IP, OPC UA…) y el equipo no puede tener alertas ni procesos sospechosos en las 72 h previas. Si no, es un verdadero positivo y se escala a Operaciones. El SOC nunca propone aislar un PLC ni un HMI: esa acción se convierte en «escalar a Operaciones».
+- **Servicios de uso dual** (mega.nz, AnyDesk, WeTransfer…): bloquearlos como IOC pide aprobación del N2, como dice la política.
+- **Acciones que no se ejecutan**: si la API simulada rechaza una acción o no responde, queda en el registro como «no ejecutada», no como hecha, y se puede reintentar.
+- **Plan de contención**: cada acción disruptiva lleva su impacto de negocio y el responsable de `servicios_negocio.csv` que la aprueba. Si el equipo no figura en ese fichero (FS01, por ejemplo), se dice así.
+- **Vigía (LLM)**: analiza en directo. Con el modelo local en un portátil sin GPU es lento (unos 3-4 tokens/s); con la API de la UAB o con GPU va bien. El motor no depende de él y sus decisiones son deterministas y auditables.
+- **El 100 % de acierto es regresión, no validación**: los 46 casos de `soc/labels.json` los revisamos nosotros y son los mismos que comprueba el test, y el motor se ha ajustado con ellos. Que los acierte todos prueba que no hemos roto nada, no que generalice. La validación independiente son las revisiones de analistas, en el Simulador, en la Cola o en la demo guiada de la defensa: la primera prueba de verdad son las alertas que nos den el último día.
+- **La confianza no es una probabilidad calibrada**: la asigna cada camino del investigador según la evidencia que encuentra (8 niveles, entre 0,80 y 0,98 en este dataset). Sirve para ordenar y comparar, no para leerla como «acierta el 90 % de las veces». Para calibrarla harían falta muchos más casos etiquetados.
+- **Sin escalar no es sin humano**: ver las tres cifras de arriba. Los verdaderos positivos que no suben al N2 van a la revisión en lote, y las acciones del N1 en modo Asistido las lanza una persona.
+- **Cuentas dadas de baja**: si siguen activas, se señala como fallo del control de bajas. Si además suben ficheros fuera, como nuria.vidal seis días después de irse, es un verdadero positivo y se une a su incidente.
 
 ## Salidas
 - `out/tickets.jsonl`: un ticket por línea, con los campos de `ticket_salida.schema.json` más campos extra para la UI.

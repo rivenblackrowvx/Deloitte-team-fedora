@@ -325,8 +325,26 @@ def ot_access(ctx):
     for e in fw[:3]:
         a = ctx.ds.asset(e.get("dst_ip", ""))
         ctx.find("firewall", e["event_id"], f"{e['src_ip']} → {a['hostname'] if a else e['dst_ip']}:{e['dst_port']} {e['action']} regla {e.get('rule')}")
+    ports = [int(p) for p in (ev.get("ports") or []) if str(p).isdigit()]
+    odd = [p for p in ports if p not in P.OT_INDUSTRIAL_PORTS]
+    near = [a for a in ctx.tk.alerts_for("host:" + src.upper(), ctx.t - 72 * C.H, ctx.t + C.H, quiet=True)
+            if a["rule_id"] != "UC-OT-001" and a["rule_id"].split("-")[1] in ("EDR", "NET")] if src else []
+    sus = Hn.suspicious_host_activity(ctx, src, ctx.t - 48 * C.H, ctx.t + 2 * C.H, label=f"actividad sospechosa en {src}") if src else []
+    if src.upper() in P.OT_ALLOWED_SOURCES and (odd or near or sus):
+        probs = ([f"usa puertos que no son industriales ({', '.join(map(str, odd))})"] if odd else []) + \
+                ([f"{src} tiene {len(near)} alerta(s) en las 72 h previas ({', '.join(sorted({a['rule_id'] for a in near}))})"] if near else []) + \
+                ([f"hay {len(sus)} proceso(s) sospechoso(s) en {src}"] if sus else [])
+        for a in near:
+            ctx.link("alert:" + a["alert_id"])
+        ctx.fact("ot"); ctx.fact("access_confirmed")
+        ctx.link("host:" + src.upper())
+        ctx.reason(f"{src} está autorizado a hablar con OT, pero " + "; ".join(probs) + ". El nombre del origen no basta: puede ser un equipo comprometido. RB-08: nunca actuar sobre OT desde el SOC; escalar a N2 y Operaciones.")
+        ctx.verdict("true_positive", 0.85, f"Tráfico OT anómalo desde {src}, que está autorizado pero " + probs[0])
+        ctx.action("escalate_ot", "Responsable de Operaciones", "Decidir sobre el tráfico OT (el SOC no aísla ni bloquea nada en OT)")
+        return
     if src.upper() in P.OT_ALLOWED_SOURCES:
-        ctx.reason(f"{src} es uno de los dos orígenes autorizados a hablar con OT (ENG-WS01, WMS01) y usa los puertos industriales esperados {ev.get('ports')}.")
+        ctx.reason(f"{src} es uno de los dos orígenes autorizados a hablar con OT (ENG-WS01, WMS01), usa solo puertos industriales ({', '.join(map(str, ports)) or '—'}) "
+                   f"y no tiene alertas ni procesos sospechosos en las 72 h previas.")
         ctx.fact("authorized_by", "origen autorizado a la red OT (empresa_tarvia.md)")
         ctx.verdict("benign_true_positive", 0.93, f"Tráfico OT desde {src}, origen autorizado")
         ctx.pattern("ot-allowed:" + src.upper(), f"Tráfico OT desde el origen autorizado {src}")

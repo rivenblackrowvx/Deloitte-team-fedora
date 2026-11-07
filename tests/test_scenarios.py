@@ -34,6 +34,8 @@ EXPECTED = {
     "ALR-20261007-011874": (BTP, "informational"), "ALR-20261016-011922": (BTP, None), "ALR-20261007-011850": (BTP, None),
     "ALR-20261012-003200": (FP, "informational"), "ALR-20261005-000301": (BTP, "informational"), "ALR-20261005-000099": (FP, "informational"),
     "ALR-20261005-000059": (FP, "informational"), "ALR-20261005-000400": (FP, "informational"),
+    # La cuenta de nuria.vidal sigue subiendo ficheros 6 días después de su baja: no es un falso positivo
+    "ALR-20261022-007094": (TP, None),
 }
 SAME_TICKET = [
     ["ALR-20261009-011790", "ALR-20261010-011798", "ALR-20261018-011895", "ALR-20261018-011896"],  # misma intrusión en 9 días
@@ -44,6 +46,7 @@ SAME_TICKET = [
     ["ALR-20261012-011829", "ALR-20261020-011897", "ALR-20261021-011900"],
     ["ALR-20261011-011799", "ALR-20261011-011814"],
     ["ALR-20261008-011822", "ALR-20261012-011824"],
+    ["ALR-20261014-011817", "ALR-20261022-007094"],  # la subida tras la baja va con su incidente de fuga de datos
 ]
 DIFFERENT_TICKET = [("ALR-20261010-011798", "ALR-20261020-011897"), ("ALR-20261006-011825", "ALR-20261013-011901")]
 BY_RULE_NOISE = {  # proporción mínima del ruido masivo que debe quedar cerrada (FP/BTP) o en lote sin escalar
@@ -86,8 +89,41 @@ def main():
     fin = results["ALR-20261009-011790"]
     if not (arr["severity"] == "medium" and not arr["escalation"]["escalate"] and fin["severity"] == "high" and fin["escalation"]["escalate"]):
         fails.append(f"tiempo real: el adjunto de Marta debería ser medium al llegar y high escalado al final ({arr['severity']} → {fin['severity']})")
+    # Política, apartado 2: como mucho un nivel de ajuste en un verdadero positivo. Única excepción: la ruta inexistente del
+    # ticket de ejemplo de la organización (comprobada contra los logs del WAF).
+    from soc import policy as P
+    L = ["informational", "low", "medium", "high", "critical"]
+    over = [r for r in results.values() if r["verdict"] == TP and not r["facts"].get("noise_floor")
+            and abs(L.index(r["severity"]) - L.index(P.matrix(r["rule_severity"], r["asset_criticality"]))) > 1]
+    if over:
+        fails.append(f"{len(over)} verdaderos positivos con más de un nivel de ajuste (p. ej. {over[0]['alert_id']} {over[0]['rule_id']})")
+    real = [r for r in results.values() if r["rule_id"] == "UC-WEB-001" and "/api/v1/products" in (r["reasoning"] or [""])[0]]
+    if not real or any(r["severity"] == "informational" or "no existe" in r["reasoning"][0] for r in real):
+        fails.append("los ataques contra /api/v1/products (endpoint real) no pueden tratarse como ruta inexistente")
+    # Datos personales al alcance del atacante: DPO
+    for frag in ("Fatiga MFA", "Credential stuffing con"):
+        t = next((t for t in tickets if frag in t["title"] and t["escalation"]["escalate"]), None)
+        if not t or "DPO" not in t["escalation"]["to"]:
+            fails.append(f"el ticket «{frag}…» debería implicar al DPO")
+    # Plan de contención: cada acción disruptiva con su impacto y el responsable con nombre
+    D = {"isolate_host", "isolate_server", "isolate_pos_web", "disable_user", "disable_access_key", "revoke_sessions", "reset_password"}
+    cp = [x for r in reports for x in r["containment_plan"] if x["action"] in D]
+    if any(not x["business_impact"] or "responsable del servicio" in x["approver"] for x in cp):
+        fails.append("hay acciones disruptivas sin impacto de negocio o sin responsable con nombre")
+    if any(x["action"].startswith("isolate") and (ds.asset(x["target"]) or {}).get("zone") == "LOGISTICS-OT" for x in cp):
+        fails.append("el plan propone aislar un equipo de la red OT")
+    # OT: el nombre del origen no basta. WMS01 está comprometido y usa RDP: no puede salir benigno.
+    import copy
+    from soc import engine
+    from soc.tools import Toolkit
+    a = copy.deepcopy(ds.alerts["ALR-20261009-002231"])
+    a.update(alert_id="ALR-TEST-OT", created_at="2026-10-11T01:30:00Z", related_events=[], entities={"hosts": [{"hostname": "WMS01", "ip": "10.40.2.10"}]})
+    a["evidence"] = {**(a.get("evidence") or {}), "src": "WMS01", "ports": [502, 3389]}
+    r = engine.triage(a, Toolkit(ds)).to_dict()
+    if r["verdict"] != TP or not r["escalation"]["escalate"]:
+        fails.append(f"una OT-001 desde WMS01 comprometido con RDP sale {r['verdict']}")
     h = metrics["headline"]
-    print(f"{len(EXPECTED)} veredictos, {len(SAME_TICKET)} agrupaciones y {len(BY_RULE_NOISE)} reglas de ruido comprobadas · "
+    print(f"{len(EXPECTED)} veredictos, {len(SAME_TICKET)} agrupaciones, {len(BY_RULE_NOISE)} reglas de ruido y 6 criterios de política comprobados · "
           f"{h['alertas']} alertas → {h['tickets']} tickets ({h['tickets_escalados']} escalados) en {h['segundos_total']} s")
     if fails:
         print("FALLOS:\n  " + "\n  ".join(fails))

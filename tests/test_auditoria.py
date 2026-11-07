@@ -62,7 +62,13 @@ def main():
         n1, n2 = A._reconcile_mock(), A._reconcile_mock()
         if n1 < 1 or n2 != 0:
             fails.append(f"el cuadre con la API simulada debería recuperar y no duplicar ({n1}, {n2})")
-    print("auditoría: reinicio sin borrar, limpieza de «En directo»" + (" y cuadre con la API simulada" if log else " (API simulada apagada: cuadre no comprobado)"))
+    if log is not None:  # una acción rechazada por la API (aislar un PLC) no puede quedar como hecha
+        t = {"ticket_id": "TKT-TEST-0001", "executed_actions": [], "alert_ids": [], "recommended_actions": []}
+        A.S["by_ticket"] = {t["ticket_id"]: t}
+        rec = A.execute_action("TKT-TEST-0001", {"action": "isolate_host", "api": "isolate_host", "target": "PLC-SORT01", "requires_approval": True, "approver": "test"})
+        if rec.get("ok") or t["executed_actions"]:
+            fails.append(f"una acción rechazada por la API se ha marcado como hecha: {rec.get('result')}")
+    print("auditoría: reinicio sin borrar, limpieza de «En directo»" + (", cuadre con la API simulada y acciones rechazadas" if log else " (API simulada apagada: cuadre no comprobado)"))
     if fails:
         print("FALLOS:\n  " + "\n  ".join(fails))
         sys.exit(1)

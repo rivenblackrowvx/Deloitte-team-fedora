@@ -99,6 +99,46 @@ def _series_key(e):
     return None
 
 
+
+USER_ACTIONS = ("revoke_sessions", "reset_password", "disable_user")
+
+
+def impact_for(ds, a: dict) -> tuple[str, str]:
+    """Impacto de negocio de una acción y quién la aprueba, con el responsable de servicios_negocio.csv cuando lo hay."""
+    act, tgt = a["action"], str(a.get("target") or "")
+    appr = a.get("approver") or "N1 (ejecución directa)"
+    h = ds.asset(tgt) if tgt and act in ("isolate_host", "isolate_server", "isolate_pos_web") else None
+    if h:
+        svc = ds.service_by_asset.get(h["hostname"].upper())
+        if svc:
+            appr = appr.replace("responsable del servicio", f"{svc['responsable']} (responsable de {svc['servicio']})").replace("negocio", f"{svc['responsable']} ({svc['servicio']})")
+            return f"{svc['servicio']} ({svc['criticidad']}): {svc['impacto']}. Sin servicio mientras {h['hostname']} esté aislado.", appr
+        if h["type"] in ("Portátil", "Sobremesa"):
+            who = (h.get("owner_upn") or "su usuario").split("@")[0]
+            return f"{who} se queda sin su equipo mientras dure el aislamiento.", appr
+        appr = appr.replace("responsable del servicio", f"responsable de {h['business_service']} (no figura en servicios_negocio.csv)")
+        return f"{h['business_service']} ({h['criticality']}): sin servicio mientras {h['hostname']} esté aislado.", appr
+    if act in USER_ACTIONS:
+        u = ds.user(tgt)
+        if u:
+            name = f"{u['display_name']} ({u['title']}, {u['department']})"
+            if u.get("account_type") == "service":
+                return f"Cuenta de servicio de {u['department']}: el proceso que la usa se para ({u.get('notes') or 'revisar qué depende de ella'}).", appr
+            if u.get("account_type") == "external":
+                return f"{name}: corta el acceso del proveedor (y su soporte) hasta que se reactive.", appr
+            return {"revoke_sessions": f"{name} tendrá que volver a iniciar sesión en todo.", "reset_password": f"{name} tendrá que cambiar la contraseña para volver a entrar.",
+                    "disable_user": f"{name} pierde el acceso hasta que se reactive la cuenta."}[act], appr
+        return "La persona o el proceso que usa la cuenta pierde el acceso.", appr
+    if act == "disable_access_key":
+        return f"Lo que usa la clave {tgt} (p. ej. despliegues) deja de funcionar hasta rotarla.", appr
+    if act == "block_ioc":
+        return ("Servicio de uso dual: el bloqueo afecta también a usos legítimos." if "uso dual" in (a.get("justification") or "") else "Ninguno para el negocio: indicador externo."), appr
+    if act == "purge_email":
+        return "Se elimina el correo de los buzones que lo recibieron.", appr
+    if act == "escalate_ot":
+        return "Ninguno desde el SOC: Operaciones decide sobre la red OT.", appr
+    return "", appr
+
 def build_report(ticket: dict, results: dict[str, dict], ds) -> dict:
     rs = [results[a] for a in ticket["alert_ids"]]
     alerted = set()
@@ -214,7 +254,7 @@ def build_report(ticket: dict, results: dict[str, dict], ds) -> dict:
     if first_mal and first_mal["timestamp"] < entry["created_at"]:
         initial += f". Primer evento relacionado: {first_mal['local']} — {first_mal['description'][:140]} ({first_mal['event_id']})"
     data = []
-    f = {k: any(r["facts"].get(k) for r in rs) for k in ("personal_data", "personal_data_exfil", "payments", "fraud", "credential_theft")}
+    f = {k: any(r["facts"].get(k) for r in rs) for k in ("personal_data", "personal_data_exfil", "payments", "fraud", "credential_theft", "access_confirmed")}
     if f["personal_data_exfil"]:
         data.append("datos personales que han salido de la organización")
     elif f["personal_data"]:
@@ -229,10 +269,8 @@ def build_report(ticket: dict, results: dict[str, dict], ds) -> dict:
     for a in ticket["recommended_actions"]:
         if a["action"] in ("close", "tune_rule"):
             continue
-        h = ds.asset(a["target"]) if a["target"] else None
-        svc = ds.service_by_asset.get(h["hostname"].upper()) if h else None
-        bi = f"{svc['servicio']}: {svc['impacto']}" if svc else ("parada de proceso de negocio de la cuenta" if a["action"] == "disable_user" else "")
-        containment.append({"action": a["action"], "target": a["target"], "approver": a.get("approver") or "N1 (ejecución directa)",
+        bi, appr = impact_for(ds, a)
+        containment.append({"action": a["action"], "target": a["target"], "approver": appr,
                             "business_impact": bi, "justification": a.get("justification", "")})
     gaps = []
     by_src = defaultdict(list)
@@ -246,7 +284,7 @@ def build_report(ticket: dict, results: dict[str, dict], ds) -> dict:
         notif.append("Responsable SOC y CISO (severidad critical, política 3)")
     elif ticket["severity"] == "high":
         notif.append("Responsable SOC (severidad high)")
-    if f["personal_data_exfil"] and not any("DPO" in n for n in notif):
+    if (f["personal_data_exfil"] or (f["personal_data"] and (f["access_confirmed"] or f["credential_theft"]))) and not any("DPO" in n for n in notif):
         notif.append("DPO: evaluar notificación a la AEPD y a la CNPD en 72 h")
     erad = _eradication(ticket, rs)
     report = {

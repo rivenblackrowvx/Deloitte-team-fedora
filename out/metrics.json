@@ -5,33 +5,37 @@
   "incidentes": 14,
   "lotes_de_ruido": 51,
   "tickets_individuales": 3,
-  "tickets_escalados": 12,
+  "tickets_escalados": 13,
   "informes_de_incidente": 12,
-  "alertas_cerradas_sin_humano": 6471,
-  "alertas_en_tickets_escalados": 83,
-  "pct_alertas_sin_intervencion": 99.2,
+  "alertas_cerradas_sin_humano": 6470,
+  "pct_alertas_cerradas_sin_humano": 58.5,
+  "alertas_documentadas_sin_escalar": 4434,
+  "pct_alertas_documentadas_sin_escalar": 40.1,
+  "alertas_en_tickets_escalados": 157,
+  "alertas_sin_escalar": 10904,
+  "pct_alertas_sin_escalar": 98.6,
   "alertas_needs_more_info": 0,
-  "segundos_triaje": 87.4,
-  "segundos_total": 87.7
+  "segundos_triaje": 64.5,
+  "segundos_total": 64.7
  },
  "verdicts": {
-  "true_positive": 4590,
+  "true_positive": 4591,
   "benign_true_positive": 1831,
-  "false_positive": 4640
+  "false_positive": 4639
  },
  "alert_severity": {
-  "informational": 9854,
-  "low": 1124,
-  "critical": 44,
-  "medium": 16,
-  "high": 23
+  "informational": 9161,
+  "low": 1682,
+  "high": 96,
+  "medium": 77,
+  "critical": 45
  },
  "ticket_severity": {
   "critical": 11,
-  "high": 1,
-  "medium": 4,
-  "low": 6,
-  "informational": 46
+  "high": 2,
+  "medium": 5,
+  "low": 5,
+  "informational": 45
  },
  "by_rule": {
   "UC-AI-001": {
@@ -58,8 +62,8 @@
    "true_positive": 1
   },
   "UC-DLP-001": {
-   "false_positive": 58,
-   "true_positive": 1
+   "false_positive": 57,
+   "true_positive": 2
   },
   "UC-DLP-002": {
    "benign_true_positive": 2,
@@ -210,14 +214,14 @@
    "severity": "critical",
    "title": "Fatiga MFA: sergio.navarro aprobó el push 27ª vez y el atacante entró desde 198.51.100.201",
    "alerts": 2,
-   "to": "N2 de guardia por teléfono, Responsable SOC y CISO"
+   "to": "N2 de guardia por teléfono, DPO, Responsable SOC y CISO"
   },
   {
    "ticket_id": "TKT-INC-0006",
    "severity": "critical",
    "title": "Credential stuffing con 6 cuentas de cliente comprometidas y 6 tomas de control con fraude ⟶ Toma de control de la cuenta de cliente C710144 y compra de tarjeta regalo (250 €)",
    "alerts": 16,
-   "to": "N2 de guardia por teléfono, Equipo de Fraude, Responsable SOC y CISO"
+   "to": "N2 de guardia por teléfono, DPO, Equipo de Fraude, Responsable SOC y CISO"
   },
   {
    "ticket_id": "TKT-INC-0007",
@@ -244,7 +248,7 @@
    "ticket_id": "TKT-INC-0010",
    "severity": "critical",
    "title": "nuria.vidal (baja inminente) saca datos de clientes a mega.nz",
-   "alerts": 2,
+   "alerts": 3,
    "to": "N2 de guardia por teléfono, DPO, DPO, RRHH y Legal (posible brecha RGPD, plazo AEPD 72 h), Responsable SOC y CISO"
   },
   {
@@ -255,6 +259,13 @@
    "to": "N2 de guardia por teléfono, Responsable SOC y CISO"
   },
   {
+   "ticket_id": "TKT-LOTE-0001",
+   "severity": "high",
+   "title": "Credential stuffing frenado por el rate limit, sin éxitos — 73 alertas (lunes 05/10 → domingo 01/11)",
+   "alerts": 73,
+   "to": "N2, Responsable SOC"
+  },
+  {
    "ticket_id": "TKT-INC-0012",
    "severity": "high",
    "title": "Credenciales del proveedor ext.logisoft usadas desde LT (Limited Network LTD) de madrugada contra WMS01 ⟶ Exfiltración por túnel DNS desde WMS01 a cdn-wms-metrics.example (datos de clientes)",
@@ -262,5 +273,5 @@
    "to": "N2, Responsable de Operaciones (el equipo tiene acceso a la red OT), Responsable SOC"
   }
  ],
- "generated_at": "2026-11-07T15:58:50.336Z"
+ "generated_at": "2026-11-07T20:48:34.959Z"
 }

@@ -129,8 +129,16 @@ class Ctx:
                 self.r.affected[kind].append(v)
 
     def action(self, action, target, justification="", requires_approval=None):
+        if action in ("isolate_host", "isolate_server", "isolate_pos_web") and target:
+            a = self.ds.asset(target)
+            if a and (a.get("zone") == "LOGISTICS-OT" or a.get("type") in ("PLC", "HMI")):  # política: sobre OT nunca, solo escalar
+                action, justification = "escalate_ot", f"{target} está en la red OT: el SOC no lo aísla, decide Operaciones. {justification}".strip()
+                target = f"Responsable de Operaciones ({target})"
         meta = P.ACTIONS.get(action, P.ACTIONS["manual"])
         appr = meta["approver"]
+        if action == "block_ioc" and any(d in str(target).lower() for d in P.DUAL_USE):
+            appr, requires_approval = "N2", True  # política, apartado 4: servicios de uso dual, no bloquearlos globalmente sin N2
+            justification = (justification + " · Servicio de uso dual: bloquearlo globalmente requiere N2.").strip(" ·")
         if requires_approval is None:
             requires_approval = appr is not None
         for x in self.r.recommended_actions:

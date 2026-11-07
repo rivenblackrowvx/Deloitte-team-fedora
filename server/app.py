@@ -63,7 +63,7 @@ def _load():
             rec = json.loads(l)
             t = S["by_ticket"].get(rec.get("ticket_id"))
             if t is not None:
-                t["executed_actions"].append(rec)
+                (t["executed_actions"] if _action_ok(rec) else t.setdefault("failed_actions", [])).append(rec)
     if os.path.exists(DECISIONS_LOG):
         for l in open(DECISIONS_LOG, encoding="utf-8"):
             rec = json.loads(l)
@@ -188,7 +188,11 @@ def ticket(tid: str):
     for aid in t["alert_ids"][:300]:
         r = S["results"][aid]
         alerts.append({k: r[k] for k in ("alert_id", "rule_id", "rule_name", "created_at", "verdict", "confidence", "severity", "title")} | {"steps": len(r["trace"]), "priority": (r.get("priority") or {}).get("score", 0)})
-    return {**t, "alerts": alerts, "alerts_truncated": len(t["alert_ids"]) > 300, "has_report": tid in S["reports"]}
+    acts = []
+    for a in t["recommended_actions"]:
+        bi, appr = INV.impact_for(S["ds"], a)
+        acts.append({**a, "business_impact": bi, "approver_named": appr})
+    return {**t, "recommended_actions": acts, "alerts": alerts, "alerts_truncated": len(t["alert_ids"]) > 300, "has_report": tid in S["reports"]}
 
 
 @app.get("/api/alerts/{aid}")
@@ -317,11 +321,20 @@ def execute_action(tid: str, body: dict = Body(...)):
                 rec["result"] = c.json().get("result", "ok")
         except requests.RequestException as ex:
             rec["result"] = f"API simulada no disponible ({type(ex).__name__}); acción NO ejecutada"
+    rec["ok"] = _action_ok(rec)
     os.makedirs(OUT, exist_ok=True)
     with open(ACTIONS_LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    t["executed_actions"].append(rec)
+    # Solo lo que la API ha ejecutado cuenta como hecho; lo rechazado o fallido queda registrado y se puede reintentar
+    (t["executed_actions"] if rec["ok"] else t.setdefault("failed_actions", [])).append(rec)
     return rec
+
+
+def _action_ok(rec) -> bool:
+    if "ok" in rec:
+        return bool(rec["ok"])
+    r = str(rec.get("result", ""))
+    return not (r.startswith("rechazada") or "NO ejecutada" in r or r.startswith("error"))
 
 
 @app.post("/api/tickets/{tid}/decision")
@@ -753,14 +766,20 @@ def dashboard():
     decisions = {
         "Escalado al N2": esc_alerts,
         "Ataque bloqueado, sin efecto": sum(1 for r in res.values() if r["verdict"] == "true_positive" and not r["escalation"]["escalate"] and r["facts"].get("blocked_no_effect")),
-        "Campaña purgada y bloqueada": sum(1 for r in res.values() if r["verdict"] == "true_positive" and not r["escalation"]["escalate"] and not r["facts"].get("blocked_no_effect") and r.get("ticket_id") and not S["by_ticket"].get(r["ticket_id"], {}).get("escalation", {}).get("escalate")),
+        ("Campaña purgada y bloqueada por la IA" if S["autonomy"] == "auto" else "Campaña por purgar y bloquear (con un clic)"): sum(1 for r in res.values() if r["verdict"] == "true_positive" and not r["escalation"]["escalate"] and not r["facts"].get("blocked_no_effect") and r.get("ticket_id") and not S["by_ticket"].get(r["ticket_id"], {}).get("escalation", {}).get("escalate")),
         "Actividad autorizada": v.get("benign_true_positive", 0),
         "Falso positivo": v.get("false_positive", 0),
         "Falta información": v.get("needs_more_info", 0),
     }
     labs = SIM.labels()
-    agree = sum(1 for aid, l in labs.items() if aid in res and res[aid]["verdict"] == l.get("verdict"))
+    reg = {aid: l for aid, l in labs.items() if l.get("source") == "revisión manual del equipo"}  # los 46 del test: regresión
+    agree = sum(1 for aid, l in reg.items() if aid in res and res[aid]["verdict"] == l.get("verdict"))
     human = [d for t in S["tickets"] for d in t.get("human_decisions", [])]
+    # Validación independiente: lo que deciden analistas sobre casos que el motor no se ha aprendido
+    ana = [(aid, l) for aid, l in labs.items() if l.get("source") != "revisión manual del equipo" and aid in res]
+    revs = [("ok" if res[aid]["verdict"] == l.get("verdict") else "no") for aid, l in ana]
+    revs += ["ok" if d.get("decision") == "confirm" else "no" for d in human]
+    revs += ["ok" if r.get("agree") else "no" for r in ((S.get("defensa") or {}).get("reviews") or {}).values()]
     by_day = {}
     for r in res.values():
         day = T.local(T.parse(r["created_at"])).strftime("%Y-%m-%d")
@@ -778,11 +797,13 @@ def dashboard():
             "esperando_aprobacion": sum(1 for w in wfs if w["state"] == "Esperando aprobación"),
             "esperando_analista": sum(1 for w in wfs if w["needs_human"]),
             "escalados_n2": sum(1 for w in wfs if w["escalate"] and w["state"] != "Cerrado"),
-            "autocerradas": h["alertas"] - esc_alerts - v.get("needs_more_info", 0), "pct_auto": h["pct_alertas_sin_intervencion"],
+            "autocerradas": h["alertas_cerradas_sin_humano"], "pct_cerradas": h["pct_alertas_cerradas_sin_humano"],
+            "pct_sin_escalar": h["pct_alertas_sin_escalar"], "documentadas": h["alertas_documentadas_sin_escalar"], "en_n2": h["alertas_en_tickets_escalados"],
             "pct_fp": round(100 * v.get("false_positive", 0) / max(1, n), 1), "fp": v.get("false_positive", 0),
             "ms_medio": round(statistics.mean(ms), 1) if ms else 0, "ms_p95": round(sorted(ms)[int(0.95 * len(ms)) - 1], 1) if ms else 0,
-            "alertas_min": round(60 * n / max(0.1, h["segundos_triaje"])), "acuerdo": round(100 * agree / max(1, len(labs)), 1), "validaciones": len(labs) + len(human),
-            "revisiones_humanas": len(human), "acciones": len(acts), "alertas": n, "tickets": h["tickets"],
+            "alertas_min": round(60 * n / max(0.1, h["segundos_triaje"])), "regresion_ok": agree, "regresion_n": len(reg),
+            "revisiones": len(revs), "revisiones_ok": revs.count("ok"),
+            "revisiones_humanas": len(human), "acciones": len(acts), "alertas": h["alertas"], "tickets": h["tickets"],
         },
         "severity_open": {s: sum(1 for w in open_ if w["severity"] == s) for s in sevs},
         "triage_time": {"< 2 ms": sum(1 for x in ms if x < 2), "2–10 ms": sum(1 for x in ms if 2 <= x < 10), "10–50 ms": sum(1 for x in ms if 10 <= x < 50), "> 50 ms": sum(1 for x in ms if x >= 50)},

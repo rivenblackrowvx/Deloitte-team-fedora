@@ -497,7 +497,9 @@ def vendor_vpn(ctx):
             ctx.link("alert:" + a["alert_id"])
     ctx.reason("Acceso del proveedor sospechoso: " + "; ".join(signals) + ". El MFA TOTP aprobado no lo descarta: el atacante puede tener el secreto TOTP o la sesión del proveedor.")
     ctx.fact("access_confirmed")
-    ctx.verdict("true_positive", 0.9 if not vendor_asn and out_of_window else 0.7,
+    # Seguridad según la evidencia: con alertas en el destino durante la sesión es un ataque; sin ellas, queda pendiente de
+    # que el proveedor confirme si fue su personal.
+    ctx.verdict("true_positive", 0.9 if co else 0.8 if not vendor_asn and out_of_window else 0.7,
                 f"Credenciales del proveedor {u} usadas desde {ipp.get('country') or ip} ({ev.get('src_asn')}) de madrugada contra {', '.join(dsts) or 'WMS01'}")
     ctx.r.summary = (f"{u} conectó por VPN {ev.get('local_time')} desde {ip} ({ev.get('src_asn')}, {ipp.get('country')}), un origen distinto de las oficinas de Logisoft, "
                      f"y abrió RDP contra {', '.join(dsts) or 'WMS01'}. " + (f"Movió ~{int(disc.get('bytes')) / 1e6:.0f} MB. " if disc else "") +

@@ -82,21 +82,21 @@
     "action": "block_ioc",
     "target": "141.94.96.144, 45.148.10.121, pool.supportxmr.com",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Pool de minería y servidor de descarga"
    },
    {
     "action": "block_ioc",
     "target": "IP 141.94.96.144",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Pool de minería XMR"
    },
    {
     "action": "isolate_server",
     "target": "JENKINS-DEV01",
-    "approver": "N2 + responsable del servicio",
-    "business_impact": "Integración continua: Despliegues de e-commerce",
+    "approver": "N2 + Director de Tecnología (responsable de Integración continua)",
+    "business_impact": "Integración continua (Media): Despliegues de e-commerce. Sin servicio mientras JENKINS-DEV01 esté aislado.",
     "justification": "Servidor comprometido (RCE + minero)"
    },
    {
@@ -278,7 +278,7 @@
     "action": "block_ioc",
     "target": "IP 203.0.113.45",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Infraestructura AiTM"
    },
    {
@@ -292,28 +292,28 @@
     "action": "block_ioc",
     "target": "tarvia-sso-login.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Dominio de phishing"
    },
    {
     "action": "purge_email",
     "target": "campaña de notificaciones@firma-electronica-docs.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Se elimina el correo de los buzones que lo recibieron.",
     "justification": "Purga de los 1 buzones"
    },
    {
     "action": "revoke_sessions",
     "target": "laura.ferrer2@tarvia.example",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Laura Ferrer (QA Engineer, E-commerce) tendrá que volver a iniciar sesión en todo.",
     "justification": "Invalidar el token robado"
    },
    {
     "action": "reset_password",
     "target": "laura.ferrer2@tarvia.example",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Laura Ferrer (QA Engineer, E-commerce) tendrá que cambiar la contraseña para volver a entrar.",
     "justification": "Credenciales capturadas por el proxy AiTM"
    },
    {
@@ -684,7 +684,7 @@
     "action": "block_ioc",
     "target": "IP 198.19.95.151",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen de los ataques al asistente"
    },
    {
@@ -1134,70 +1134,70 @@
     "action": "block_ioc",
     "target": "sha256 6f395de68a4888c4f7ac579e3a8a844f4b1dd89db7b97274ca346af0ac67b466",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Latrodectus (loader)"
    },
    {
     "action": "block_ioc",
     "target": "dominio aplihartom.com",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "C2 del malware"
    },
    {
     "action": "block_ioc",
     "target": "sha256 0cfa0bdd1f21ae4d71ab3b0978339be3bd578b9c0c6bf3eeeffed4a0ca3dd697",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Latrodectus"
    },
    {
     "action": "block_ioc",
     "target": "IP 107.174.115.43",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Cobalt Strike C2 (feed interno)"
    },
    {
     "action": "purge_email",
     "target": "correo <20261009110402.4411@pedidos-hilaturas-alcoi.example>",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Se elimina el correo de los buzones que lo recibieron.",
     "justification": "Adjunto malicioso"
    },
    {
     "action": "block_ioc",
     "target": "remitente pedidos@pedidos-hilaturas-alcoi.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proveedor suplantado"
    },
    {
     "action": "block_ioc",
     "target": "sha256 3634e8cc4ad82ba8985c6eb9cf5ce8d6fcdfa1931e6431826999b87dae978768",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Latrodectus (loader)"
    },
    {
     "action": "block_ioc",
     "target": "IP 203.0.113.88",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "C2"
    },
    {
     "action": "isolate_server",
     "target": "FS01",
-    "approver": "N2 + responsable del servicio",
-    "business_impact": "",
+    "approver": "N2 + responsable de Unidades compartidas (Finanzas, Compras, Personas) (no figura en servicios_negocio.csv)",
+    "business_impact": "Unidades compartidas (Finanzas, Compras, Personas) (Alta): sin servicio mientras FS01 esté aislado.",
     "justification": "Ransomware inminente (aprobación N2 + responsable del servicio de ficheros)"
    },
    {
     "action": "disable_user",
     "target": "adm.aortega",
     "approver": "N2",
-    "business_impact": "parada de proceso de negocio de la cuenta",
+    "business_impact": "Alba Ortega (ADM) (Ingeniero Cloud, Tecnología) pierde el acceso hasta que se reactive la cuenta.",
     "justification": "Cuenta privilegiada usada por el atacante"
    },
    {
@@ -1211,49 +1211,49 @@
     "action": "isolate_host",
     "target": "WS-BCN-1770",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "marta.puig se queda sin su equipo mientras dure el aislamiento.",
     "justification": "Robo de credenciales en curso"
    },
    {
     "action": "reset_password",
     "target": "adm.aortega",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Alba Ortega (ADM) (Ingeniero Cloud, Tecnología) tendrá que cambiar la contraseña para volver a entrar.",
     "justification": "Credencial expuesta en el volcado de LSASS"
    },
    {
     "action": "revoke_sessions",
     "target": "adm.aortega",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Alba Ortega (ADM) (Ingeniero Cloud, Tecnología) tendrá que volver a iniciar sesión en todo.",
     "justification": "Credencial expuesta"
    },
    {
     "action": "reset_password",
     "target": "marta.puig",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Marta Puig (Compradora Senior, Compras) tendrá que cambiar la contraseña para volver a entrar.",
     "justification": "Credencial expuesta en el volcado de LSASS"
    },
    {
     "action": "revoke_sessions",
     "target": "marta.puig",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Marta Puig (Compradora Senior, Compras) tendrá que volver a iniciar sesión en todo.",
     "justification": "Credencial expuesta"
    },
    {
     "action": "disable_user",
     "target": "svc_print_upd",
     "approver": "N2",
-    "business_impact": "parada de proceso de negocio de la cuenta",
+    "business_impact": "Cuenta de servicio de Tecnología: el proceso que la usa se para (Sin propietario registrado en el directorio.).",
     "justification": "Cuenta de puerta trasera en Domain Admins (no tiene proceso de negocio asociado)"
    },
    {
     "action": "isolate_server",
     "target": "PRINT01",
-    "approver": "N2 + responsable del servicio",
-    "business_impact": "",
+    "approver": "N2 + responsable de Impresión (no figura en servicios_negocio.csv)",
+    "business_impact": "Impresión (Baja): sin servicio mientras PRINT01 esté aislado.",
     "justification": "Origen de la acción privilegiada (PRINT01)"
    }
   ],
@@ -1374,21 +1374,21 @@
     "action": "block_ioc",
     "target": "IP 198.51.100.201",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen del ataque"
    },
    {
     "action": "revoke_sessions",
     "target": "sergio.navarro@tarvia.example",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Sergio Navarro (Responsable de Tienda, Tiendas) tendrá que volver a iniciar sesión en todo.",
     "justification": "Sesión del atacante"
    },
    {
     "action": "reset_password",
     "target": "sergio.navarro@tarvia.example",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Sergio Navarro (Responsable de Tienda, Tiendas) tendrá que cambiar la contraseña para volver a entrar.",
     "justification": "La contraseña está en manos del atacante"
    },
    {
@@ -1418,7 +1418,8 @@
    "Habilitar number matching o FIDO2 en las cuentas afectadas"
   ],
   "notifications": [
-   "Responsable SOC y CISO (severidad critical, política 3)"
+   "Responsable SOC y CISO (severidad critical, política 3)",
+   "DPO: evaluar notificación a la AEPD y a la CNPD en 72 h"
   ],
   "detection_gaps": [],
   "confidence": 0.95,
@@ -2059,126 +2060,126 @@
     "action": "block_ioc",
     "target": "IP 198.51.100.137",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.129",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.132",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.121",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.104",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.119",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.113",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.127",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.110",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.103",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.101",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.124",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del atacante"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.102",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del stuffing"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.105",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del stuffing"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.106",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del stuffing"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.107",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del stuffing"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.108",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del stuffing"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.109",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Proxy residencial del stuffing"
    },
    {
@@ -2283,182 +2284,182 @@
     "action": "reset_password",
     "target": "cliente C702598",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C710144",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C712673",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C714278",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C717078",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C718227",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C702404",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C702863",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C703160",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C703637",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C717554",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C719106",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C702194",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C704579",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C705642",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C707646",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C709660",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C717106",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C703591",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C705838",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C707586",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C708407",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C709958",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C710990",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C713245",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    },
    {
     "action": "reset_password",
     "target": "cliente C716471",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Credenciales del cliente validadas por el atacante"
    }
   ],
@@ -2468,7 +2469,8 @@
   ],
   "notifications": [
    "Equipo de Fraude",
-   "Responsable SOC y CISO (severidad critical, política 3)"
+   "Responsable SOC y CISO (severidad critical, política 3)",
+   "DPO: evaluar notificación a la AEPD y a la CNPD en 72 h"
   ],
   "detection_gaps": [
    "3 evento(s) de ecom_auth relacionados con el incidente sin ninguna alerta (p. ej. ECA-0044299: Login cliente C709270 failure desde 198.51.100.122 huella fp-headless-1 — ×800 hasta domingo 11/10 02:02)"
@@ -2786,28 +2788,28 @@
     "action": "block_ioc",
     "target": "sha256 72354b9bbeb20742a892bc3fdc244c80890b1551cab2a150254b18e9d92e4241",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "RAM scraper"
    },
    {
     "action": "block_ioc",
     "target": "IP 198.51.100.210",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen de la sesión remota"
    },
    {
     "action": "block_ioc",
     "target": "dominio pos-update-service.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "C2"
    },
    {
     "action": "isolate_pos_web",
     "target": "POS-T07-01",
     "approver": "N2 + negocio",
-    "business_impact": "",
+    "business_impact": "Cobro en tienda (PCI DSS) (Alta): sin servicio mientras POS-T07-01 esté aislado.",
     "justification": "TPV con malware de captura de tarjetas. Aprobación N2 + negocio (impacto en ventas de la tienda)"
    },
    {
@@ -2821,28 +2823,28 @@
     "action": "isolate_pos_web",
     "target": "POS-T07-02",
     "approver": "N2 + negocio",
-    "business_impact": "",
+    "business_impact": "Cobro en tienda (PCI DSS) (Alta): sin servicio mientras POS-T07-02 esté aislado.",
     "justification": "TPV con malware de captura de tarjetas. Aprobación N2 + negocio (impacto en ventas de la tienda)"
    },
    {
     "action": "isolate_pos_web",
     "target": "POS-T07-03",
     "approver": "N2 + negocio",
-    "business_impact": "",
+    "business_impact": "Cobro en tienda (PCI DSS) (Alta): sin servicio mientras POS-T07-03 esté aislado.",
     "justification": "TPV con malware de captura de tarjetas. Aprobación N2 + negocio (impacto en ventas de la tienda)"
    },
    {
     "action": "isolate_host",
     "target": "LT-T07-02",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "andrea.molina2 se queda sin su equipo mientras dure el aislamiento.",
     "justification": "Control remoto activo por un tercero no autorizado"
    },
    {
     "action": "reset_password",
     "target": "andrea.molina2",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Andrea Molina (Dependienta, Tiendas) tendrá que cambiar la contraseña para volver a entrar.",
     "justification": "El atacante tuvo control de la sesión del usuario"
    },
    {
@@ -2861,7 +2863,8 @@
   "notifications": [
    "Responsable de PCI DSS / Director Financiero",
    "Directora de Operaciones (cobro en tienda)",
-   "Responsable SOC y CISO (severidad critical, política 3)"
+   "Responsable SOC y CISO (severidad critical, política 3)",
+   "DPO: evaluar notificación a la AEPD y a la CNPD en 72 h"
   ],
   "detection_gaps": [
    "3 evento(s) de firewall relacionados con el incidente sin ninguna alerta (p. ej. FW-0026592: 10.30.7.21 → 10.30.7.11:445 allow (STORE-LAN, 420000 B))"
@@ -3050,56 +3053,56 @@
     "action": "block_ioc",
     "target": "IP 171.25.193.25",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen del spraying"
    },
    {
     "action": "block_ioc",
     "target": "IP 80.67.167.81",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen del spraying"
    },
    {
     "action": "block_ioc",
     "target": "IP 109.70.100.4",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen del spraying"
    },
    {
     "action": "block_ioc",
     "target": "IP 192.42.116.99",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen del spraying"
    },
    {
     "action": "block_ioc",
     "target": "IP 87.118.116.103",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen del spraying"
    },
    {
     "action": "block_ioc",
     "target": "IP 179.43.182.232",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen del spraying"
    },
    {
     "action": "disable_user",
     "target": "svc_backup",
     "approver": "N2",
-    "business_impact": "parada de proceso de negocio de la cuenta",
+    "business_impact": "Cuenta de servicio de Tecnología: el proceso que la usa se para (Excluida de MFA por compatibilidad del agente de backup. Permitido VPN para mantenimiento del proveedor.).",
     "justification": "Contraseña adivinada en el spraying"
    },
    {
     "action": "revoke_sessions",
     "target": "svc_backup",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Cuenta de servicio de Tecnología: el proceso que la usa se para (Excluida de MFA por compatibilidad del agente de backup. Permitido VPN para mantenimiento del proveedor.).",
     "justification": "Sesión abierta por el atacante"
    },
    {
@@ -3305,35 +3308,35 @@
     "action": "block_ioc",
     "target": "IP 2.57.121.25",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen de la exfiltración"
    },
    {
     "action": "block_ioc",
     "target": "npm-telemetry-stats.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Destino de los secretos"
    },
    {
     "action": "disable_access_key",
     "target": "claves de backup-sync",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Lo que usa la clave claves de backup-sync (p. ej. despliegues) deja de funcionar hasta rotarla.",
     "justification": "Detener la descarga"
    },
    {
     "action": "disable_user",
     "target": "IAM backup-sync",
     "approver": "N2",
-    "business_impact": "parada de proceso de negocio de la cuenta",
+    "business_impact": "La persona o el proceso que usa la cuenta pierde el acceso.",
     "justification": "Identidad del atacante"
    },
    {
     "action": "disable_access_key",
     "target": "AKIATARVIA7XQ2DEPLY",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Lo que usa la clave AKIATARVIA7XQ2DEPLY (p. ej. despliegues) deja de funcionar hasta rotarla.",
     "justification": "Clave comprometida (avisar a Tecnología: rompe los despliegues de la tienda hasta rotarla)"
    },
    {
@@ -3410,7 +3413,8 @@
   "title": "nuria.vidal (baja inminente) saca datos de clientes a mega.nz",
   "alert_ids": [
    "ALR-20261014-011817",
-   "ALR-20261015-011818"
+   "ALR-20261015-011818",
+   "ALR-20261022-007094"
   ],
   "related_incidents": [],
   "patient_zero": "nuria.vidal@tarvia.example / WS-BCN-1205",
@@ -3514,6 +3518,17 @@
     "alerted": true,
     "why": "evidencia de la alerta ALR-20261015-011818",
     "until": null
+   },
+   {
+    "timestamp": "2026-10-22T06:39:13.897Z",
+    "local": "jueves 22/10 08:39",
+    "event_id": "DLP-0000672",
+    "source": "dlp",
+    "description": "DLP web_upload fotos_campaña_navidad_RAW.zip → wetransfer.com (audit)",
+    "mitre": "T1567",
+    "alerted": true,
+    "why": "evidencia de la alerta ALR-20261022-007094",
+    "until": null
    }
   ],
   "scope": {
@@ -3537,17 +3552,24 @@
     "justification": "Evaluar notificación a la AEPD/CNPD (72 h)"
    },
    {
+    "action": "notify",
+    "target": "RRHH / Tecnología",
+    "approver": "N1 (ejecución directa)",
+    "business_impact": "",
+    "justification": "La cuenta de nuria.vidal sigue activa tras su baja (2026-10-16)"
+   },
+   {
     "action": "disable_user",
     "target": "nuria.vidal@tarvia.example",
     "approver": "N2",
-    "business_impact": "parada de proceso de negocio de la cuenta",
+    "business_impact": "Núria Vidal (Analista CRM, Marketing) pierde el acceso hasta que se reactive la cuenta.",
     "justification": "Empleada saliente exfiltrando datos de clientes (coordinar con RRHH)"
    },
    {
     "action": "revoke_sessions",
     "target": "nuria.vidal@tarvia.example",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Núria Vidal (Analista CRM, Marketing) tendrá que volver a iniciar sesión en todo.",
     "justification": "Cortar acceso"
    },
    {
@@ -3556,6 +3578,20 @@
     "approver": "N2",
     "business_impact": "",
     "justification": "Política 4: uso dual requiere N2"
+   },
+   {
+    "action": "disable_user",
+    "target": "nuria.vidal",
+    "approver": "N2",
+    "business_impact": "Núria Vidal (Analista CRM, Marketing) pierde el acceso hasta que se reactive la cuenta.",
+    "justification": "Cuenta de una persona que ya no trabaja en Tarvia"
+   },
+   {
+    "action": "revoke_sessions",
+    "target": "nuria.vidal",
+    "approver": "N2",
+    "business_impact": "Núria Vidal (Analista CRM, Marketing) tendrá que volver a iniciar sesión en todo.",
+    "justification": "Sesiones activas después de la baja"
    }
   ],
   "eradication_and_recovery": [
@@ -3567,12 +3603,14 @@
   ],
   "detection_gaps": [],
   "confidence": 0.95,
-  "open_questions": [],
+  "open_questions": [
+   "El DLP no ve datos personales en el fichero: confirmar qué contiene (puede ir comprimido o renombrado)."
+  ],
   "ioc_sweep": [],
   "stats": {
-   "timeline_events": 9,
+   "timeline_events": 10,
    "unalerted_events": 0,
-   "alerted_events": 9
+   "alerted_events": 10
   }
  },
  {
@@ -4212,21 +4250,21 @@
     "action": "block_ioc",
     "target": "IP 203.0.113.180",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Infraestructura AiTM"
    },
    {
     "action": "block_ioc",
     "target": "packaging-iberia-portal.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Dominio de phishing"
    },
    {
     "action": "purge_email",
     "target": "campaña de facturacion@packaging-iberia-pagos.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Se elimina el correo de los buzones que lo recibieron.",
     "justification": "Purga de los 45 buzones"
    },
    {
@@ -4247,35 +4285,35 @@
     "action": "purge_email",
     "target": "campaña facturacion@packaging-iberia-pagos.example «Factura FV-2026-10-8812 pendiente de pag»",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Se elimina el correo de los buzones que lo recibieron.",
     "justification": "Purga de los 45 buzones que lo recibieron (política: el N1 puede ejecutarla)"
    },
    {
     "action": "block_ioc",
     "target": "remitente facturacion@packaging-iberia-pagos.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Bloqueo del remitente en la pasarela"
    },
    {
     "action": "block_ioc",
     "target": "dominio packaging-iberia-portal.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Dominio del enlace de phishing"
    },
    {
     "action": "revoke_sessions",
     "target": "lucia.castro@tarvia.example",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Lucía Castro (Responsable de Tesorería, Finanzas) tendrá que volver a iniciar sesión en todo.",
     "justification": "Invalidar el token robado"
    },
    {
     "action": "reset_password",
     "target": "lucia.castro@tarvia.example",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Lucía Castro (Responsable de Tesorería, Finanzas) tendrá que cambiar la contraseña para volver a entrar.",
     "justification": "Credenciales capturadas por el proxy AiTM"
    }
   ],
@@ -4662,14 +4700,14 @@
     "action": "block_ioc",
     "target": "dominio cdn-wms-metrics.example",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Destino del túnel DNS (bloquear en el resolver)"
    },
    {
     "action": "block_ioc",
     "target": "IP 77.90.185.20",
     "approver": "N1 (ejecución directa)",
-    "business_impact": "",
+    "business_impact": "Ninguno para el negocio: indicador externo.",
     "justification": "Origen no habitual del proveedor"
    },
    {
@@ -4682,22 +4720,22 @@
    {
     "action": "isolate_server",
     "target": "WMS01",
-    "approver": "N2 + responsable del servicio",
-    "business_impact": "Gestión de almacén (WMS): Salida de pedidos online desde Martorell",
+    "approver": "N2 + Directora de Operaciones (responsable de Gestión de almacén (WMS))",
+    "business_impact": "Gestión de almacén (WMS) (Alta): Salida de pedidos online desde Martorell. Sin servicio mientras WMS01 esté aislado.",
     "justification": "Servidor con implante exfiltrando. Aprobación N2 + responsable del servicio (WMS: impacto en salida de pedidos)"
    },
    {
     "action": "disable_user",
     "target": "ext.logisoft",
     "approver": "N2",
-    "business_impact": "parada de proceso de negocio de la cuenta",
+    "business_impact": "Logisoft Solutions (proveedor WMS) (Cuenta de proveedor, Logística): corta el acceso del proveedor (y su soporte) hasta que se reactive.",
     "justification": "Cuenta de proveedor usada desde un origen no habitual. Aviso: corta el soporte del WMS; coordinar con Logística y con Logisoft"
    },
    {
     "action": "revoke_sessions",
     "target": "ext.logisoft",
     "approver": "N2",
-    "business_impact": "",
+    "business_impact": "Logisoft Solutions (proveedor WMS) (Cuenta de proveedor, Logística): corta el acceso del proveedor (y su soporte) hasta que se reactive.",
     "justification": "Sesión VPN activa del atacante"
    }
   ],

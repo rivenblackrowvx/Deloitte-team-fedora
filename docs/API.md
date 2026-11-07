@@ -4,7 +4,7 @@ Base: `http://localhost:8080`. Todo es JSON. La UI actual (`ui/`) es solo un cli
 
 | Método y ruta | Devuelve |
 |---|---|
-| `GET /api/summary` | `headline` (alertas, tickets, incidentes, escalados, % sin humano, segundos), `verdicts`, `by_rule`, `escalated[]`, `mock_api` (bool), `llm` (bool) |
+| `GET /api/summary` | `headline` (alertas, tickets, incidentes, escalados, `alertas_cerradas_sin_humano` y su %, `alertas_documentadas_sin_escalar` y su %, `alertas_en_tickets_escalados`, `pct_alertas_sin_escalar`, segundos), `verdicts`, `by_rule`, `escalated[]`, `mock_api` (bool), `llm` (bool) |
 | `GET /api/tickets?kind=&severity=&verdict=&q=&escalated=&min_priority=&sort=priority` | `{total, items[]}`. Cada item es un resumen del ticket: `ticket_id, kind (incident/batch/single), title, verdict, confidence, severity, n_alerts, escalate, escalate_to, has_report, executed, manipulation, human, priority` (0–100). `min_priority` filtra y `sort=priority` ordena de más a menos prioritario |
 | `GET /api/workflow?filter=` y `GET /api/dashboard` | Los casos llevan `priority` (0–100) y salen ordenados por ella. «Siguiente por prioridad real» es el de mayor prioridad que necesita a una persona |
 | `GET /api/priority/levels` | Los 5 niveles de criticidad: `severity, name, from, to` (franja de prioridad), `sla, what` |

@@ -139,10 +139,7 @@ def finalize(ctx: Ctx):
             steps.append("(los ajustes se compensan)")
         if f.get("noise_floor") and not ups:
             sev = "informational"
-            steps.append("ruido de fondo de Internet bloqueado contra rutas/recursos inexistentes → informational (criterio del ticket de ejemplo)")
-        if f.get("noise_floor_low") and not ups and P.sev_idx(sev) > 1:
-            sev = "low"
-            steps.append("intento automatizado sin ningún efecto, frenado por un control → low (ruido de fondo; criterio análogo al ticket de ejemplo)")
+            steps.append("ruta inexistente (nunca ha respondido a un cliente en los logs del WAF) → informational: la única excepción al máximo de un nivel, la del ticket de ejemplo de la organización")
         if r.verdict == "needs_more_info":
             steps.append("veredicto pendiente: se mantiene la severidad calculada hasta que un analista lo confirme")
     r.severity = sev
@@ -161,6 +158,9 @@ def finalize(ctx: Ctx):
             reasons.append("persistencia")
         if f.get("personal_data_exfil"):
             reasons.append("datos personales que han podido salir de la organización (implica DPO)")
+            to.append("DPO")
+        elif f.get("personal_data") and (f.get("access_confirmed") or f.get("credential_theft")):
+            reasons.append("datos personales al alcance del atacante con acceso confirmado: han podido salir (implica DPO)")
             to.append("DPO")
         if f.get("fraud"):
             reasons.append("fraude económico")

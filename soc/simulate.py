@@ -102,12 +102,15 @@ def run(ds, alerts: list[dict], with_labels=True) -> dict:
 def metrics(items: list[dict]) -> dict:
     n = len(items)
     cmp_ = [i["comparison"] for i in items if i["comparison"]]
-    auto = sum(1 for i in items if not i["escalate"] and i["verdict"] != "needs_more_info")
+    auto = sum(1 for i in items if not i["escalate"] and i["verdict"] != "needs_more_info")  # no suben al N2
+    closed = sum(1 for i in items if not i["escalate"] and i["verdict"] in ("false_positive", "benign_true_positive"))  # cerradas con su argumento
     conf = Counter((c["expected"].get("verdict"), i["verdict"]) for i, c in ((i, i["comparison"]) for i in items if i["comparison"]))
     out = {
-        "alertas": n, "resueltas_sin_humano": auto, "pct_automatizado": round(100 * auto / n, 1) if n else 0,
+        "alertas": n, "sin_escalar": auto, "pct_sin_escalar": round(100 * auto / n, 1) if n else 0,
+        "cerradas_por_ia": closed, "pct_cerradas_por_ia": round(100 * closed / n, 1) if n else 0,
         "horas_n1_ahorradas": round(auto * MIN_PER_ALERT_N1 / 60, 1), "min_por_alerta_supuesto": MIN_PER_ALERT_N1,
         "con_etiqueta": len(cmp_),
+        "de_regresion": sum(1 for c in cmp_ if (c.get("expected") or {}).get("source") == "revisión manual del equipo"),
     }
     if cmp_:
         out["acierto_veredicto"] = round(100 * sum(c["verdict_ok"] for c in cmp_) / len(cmp_), 1)

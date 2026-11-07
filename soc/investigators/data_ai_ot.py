@@ -50,8 +50,19 @@ def dlp(ctx):
     if n_pd == 0 and not encrypted:
         dept = user.get("department", "") if user else ""
         if leaver and T.parse_local(leaver["fecha_efectiva"] + " 23:59") and ctx.t > T.parse_local(leaver["fecha_efectiva"] + " 23:59"):
-            ctx.question(f"{u} causó baja el {leaver['fecha_efectiva']} y su cuenta sigue activa y en uso: revisar el control de bajas (deshabilitar la cuenta).")
+            days = (T.local(ctx.t).date() - T.parse_local(leaver["fecha_efectiva"] + " 00:00").date()).days
+            ctx.link("user:" + u.split("@")[0].lower())
+            ctx.fact("access_confirmed")
+            ctx.reason(f"{u} causó baja el {leaver['fecha_efectiva']} y {days} días después su cuenta sigue subiendo ficheros a {dest} ({ev.get('file')}). "
+                       "El DLP no ve datos personales, pero la cuenta de alguien que ya no trabaja en Tarvia no debería poder usarse: "
+                       "es un fallo del control de bajas y, si hay un incidente abierto con esa persona, forma parte de él.")
+            ctx.verdict("true_positive", 0.85, f"La cuenta de {u} sigue subiendo ficheros a {dest} {days} días después de su baja")
+            ctx.r.summary = f"{u} dejó Tarvia el {leaver['fecha_efectiva']} y su cuenta subió {ev.get('file')} a {dest} {days} días después. Hay que deshabilitarla y revisar qué se ha llevado."
+            ctx.action("disable_user", u, "Cuenta de una persona que ya no trabaja en Tarvia")
+            ctx.action("revoke_sessions", u, "Sesiones activas después de la baja")
             ctx.action("notify", "RRHH / Tecnología", f"La cuenta de {u} sigue activa tras su baja ({leaver['fecha_efectiva']})", requires_approval=False)
+            ctx.question("El DLP no ve datos personales en el fichero: confirmar qué contiene (puede ir comprimido o renombrado).")
+            return
         ctx.reason(f"Subida de {ev.get('file')} a {dest} sin coincidencias de datos personales ni fichero cifrado; {u} ({dept}) no está de baja. RB-04: sin datos sensibles → cerrar.")
         ctx.verdict("false_positive", 0.85, f"Subida voluminosa sin datos sensibles a {dest} ({ev.get('file')})")
         ctx.pattern("nopd:" + dest + "|" + str(ev.get("file")), f"Subidas grandes sin datos personales a {dest} ({str(ev.get('file'))[:30]})")

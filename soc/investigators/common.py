@@ -9,6 +9,20 @@ from difflib import SequenceMatcher
 from .. import timeutil as T
 from ..data import norm_user, reg_domain, url_domain, is_internal_ip, CORP_DOMAIN
 
+
+def served_paths(ctx) -> set:
+    """Rutas de la tienda que han respondido con normalidad a clientes (2xx/3xx sin regla del WAF) en los logs."""
+    base = getattr(ctx.ds, "_ds", ctx.ds)
+    sp = base.__dict__.get("_served_paths")
+    if sp is None:
+        sp = set()
+        for i in base.by_src.get("waf", []):
+            e = base.ev[i]
+            if str(e.get("status", "")).startswith(("2", "3")) and not e.get("rule_id") and e.get("action") == "allowed":
+                sp.add(str(e.get("uri", "")).split("?")[0])
+        base.__dict__["_served_paths"] = sp
+    return sp
+
 H = dt.timedelta(hours=1)
 D = dt.timedelta(days=1)
 

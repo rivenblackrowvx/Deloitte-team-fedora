@@ -70,6 +70,10 @@ def summarize(results, tickets, reports, t_triage, elapsed):
     s = Counter(r["severity"] for r in results.values())
     ts = Counter(t["severity"] for t in tickets)
     esc = [t for t in tickets if t["escalation"]["escalate"]]
+    in_esc = {a for t in esc for a in t["alert_ids"]}
+    n_esc = len(in_esc)
+    n_closed = sum(1 for r in results.values() if r["verdict"] in ("false_positive", "benign_true_positive"))
+    n_doc = sum(1 for aid, r in results.items() if r["verdict"] in ("true_positive", "needs_more_info") and aid not in in_esc)
     return {
         "headline": {
             "alertas": len(results), "tickets": len(tickets),
@@ -77,9 +81,14 @@ def summarize(results, tickets, reports, t_triage, elapsed):
             "lotes_de_ruido": sum(1 for t in tickets if t["kind"] == "batch"),
             "tickets_individuales": sum(1 for t in tickets if t["kind"] == "single"),
             "tickets_escalados": len(esc), "informes_de_incidente": len(reports),
-            "alertas_cerradas_sin_humano": sum(1 for r in results.values() if r["verdict"] in ("false_positive", "benign_true_positive")),
-            "alertas_en_tickets_escalados": sum(len(t["alert_ids"]) for t in esc),
-            "pct_alertas_sin_intervencion": round(100 * (1 - sum(len(t["alert_ids"]) for t in esc) / max(1, len(results))), 1),
+            # Tres cifras distintas, cada una con su nombre (no confundir «no llega al N2» con «nadie lo mira»):
+            "alertas_cerradas_sin_humano": n_closed,  # falso positivo o actividad autorizada, cerradas con su argumento
+            "pct_alertas_cerradas_sin_humano": round(100 * n_closed / max(1, len(results)), 1),
+            "alertas_documentadas_sin_escalar": n_doc,  # verdaderos positivos sin escalar: ataques bloqueados o campañas; van a revisión en lote o a un clic
+            "pct_alertas_documentadas_sin_escalar": round(100 * n_doc / max(1, len(results)), 1),
+            "alertas_en_tickets_escalados": n_esc,
+            "alertas_sin_escalar": len(results) - n_esc,
+            "pct_alertas_sin_escalar": round(100 * (1 - n_esc / max(1, len(results))), 1),
             "alertas_needs_more_info": v.get("needs_more_info", 0),
             "segundos_triaje": round(t_triage, 1), "segundos_total": round(elapsed, 1),
         },
