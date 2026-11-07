@@ -1,0 +1,31 @@
+# API para la interfaz (contrato estable)
+
+Base: `http://localhost:8080`. Todo es JSON. La UI actual (`ui/`) es solo un cliente de esta API. Se puede rehacer entera sin tocar el motor.
+
+| Método y ruta | Devuelve |
+|---|---|
+| `GET /api/summary` | `headline` (alertas, tickets, incidentes, escalados, % sin humano, segundos), `verdicts`, `by_rule`, `escalated[]`, `mock_api` (bool), `llm` (bool) |
+| `GET /api/tickets?kind=&severity=&verdict=&q=&escalated=` | `{total, items[]}`. Cada item es un resumen del ticket: `ticket_id, kind (incident/batch/single), title, verdict, confidence, severity, n_alerts, escalate, escalate_to, has_report, executed, manipulation, human` |
+| `GET /api/tickets/{id}` | El ticket completo (esquema de `ticket_salida` + `evidence[].kind` malicious/context, `injection[]`, `notify[]`, `executed_actions[]`, `human_decisions[]`) + `alerts[]` (resumen por alerta) |
+| `GET /api/alerts/{alert_id}` | La evaluación completa: `verdict, severity, severity_rationale, reasoning[], findings[], enrichment[], trace[]` (cada paso: `tool, args, summary, n, refs, ms`), `raw_alert`, `runbook_text`, `ticket_id` |
+| `GET /api/incidents` | Lista de informes: `incident_id, ticket_id, title, severity, patient_zero, stats{timeline_events, unalerted_events}` |
+| `GET /api/incidents/{ticket_id}` | El informe (esquema de `informe_incidente`). La `timeline[]` lleva `local, source, event_id, description, mitre, alerted (bool)` |
+| `POST /api/triage` | Cuerpo: una alerta, una lista o `{alerts:[...]}`. Devuelve `{assessments[], tickets[]}` (triaje en directo con traza) |
+| `GET /api/sample-alerts?n=` | Alertas de la muestra de desarrollo para la demo |
+| `POST /api/tickets/{id}/actions` | Cuerpo: `{index, approver}`. Si la acción requiere aprobación y no hay `approver`, devuelve 400. Si lo hay, pide el `approval_token` a la API simulada y ejecuta |
+| `POST /api/tickets/{id}/decision` | Cuerpo: `{decision: confirm/reject, verdict, analyst, note}`. Registra la decisión humana |
+| `GET /api/actions` | Registro de acciones ejecutadas (más recientes primero) |
+| `POST /api/tickets/{id}/llm-review` | Segunda opinión de Claude (503 si no hay credenciales) |
+| `POST /api/demo/reset` | Borra acciones y decisiones registradas (guarda una copia `.bak`) para repetir la demo |
+
+Enlaces directos de la UI:
+- `/?t=TKT-INC-0004` abre un ticket.
+- `/?r=TKT-INC-0004` abre un informe.
+- `/?a=ALR-...` abre una alerta.
+- `/?v=incidents` abre una pestaña concreta.
+- `/?demo` arranca el modo demo.
+
+El guion del modo demo está en `ui/demo.json`. Para cada paso se indica:
+- `seconds`: duración;
+- `say`: lo que dice el ponente;
+- `do`: lo que hace la pantalla. Puede ser `view`, `ticket_of` (alerta), `report_of`, `live`, `approve` o `slide`, y opcionalmente `highlight` con un selector CSS.

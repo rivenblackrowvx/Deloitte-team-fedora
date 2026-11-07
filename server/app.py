@@ -1,0 +1,472 @@
+"""API + UI de la demo. Arranque:  uvicorn server.app:app --port 8080   (y la API simulada del SOC en el 8000)
+
+Contrato JSON pensado para que el equipo pueda rehacer la UI sin tocar el motor (ver docs/API.md).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import sys
+import threading
+import uuid
+
+import requests
+from fastapi import FastAPI, HTTPException, Body
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, ROOT)
+
+from soc import engine, pipeline, correlate as CO, investigate as INV, llm, workflow as WF, simulate as SIM  # noqa: E402
+from soc import timeutil as T  # noqa: E402
+from soc.data import Dataset  # noqa: E402
+from soc.tools import Toolkit  # noqa: E402
+
+MOCK_API = os.environ.get("TARVIA_MOCK_API", "http://127.0.0.1:8000")
+OUT = os.path.join(ROOT, "out")
+ACTIONS_LOG = os.path.join(OUT, "actions_log.jsonl")
+DECISIONS_LOG = os.path.join(OUT, "human_decisions.jsonl")
+
+app = FastAPI(title="Tarvia SOC · Triaje N1 con IA", version="1.0")
+S = {"ds": None, "results": {}, "tickets": [], "by_ticket": {}, "reports": {}, "metrics": {}, "live": {}, "lock": threading.Lock()}
+
+
+def _load():
+    ds = Dataset.load()
+    results, tickets, reports, metrics = pipeline.run(ds, verbose=False, write=True)
+    S.update(ds=ds, results=results, tickets=tickets, by_ticket={t["ticket_id"]: t for t in tickets},
+             reports={r["ticket_id"]: r for r in reports}, metrics=metrics)
+    # acciones ya ejecutadas en sesiones anteriores
+    if os.path.exists(ACTIONS_LOG):
+        for l in open(ACTIONS_LOG, encoding="utf-8"):
+            rec = json.loads(l)
+            t = S["by_ticket"].get(rec.get("ticket_id"))
+            if t is not None:
+                t["executed_actions"].append(rec)
+    if os.path.exists(DECISIONS_LOG):
+        for l in open(DECISIONS_LOG, encoding="utf-8"):
+            rec = json.loads(l)
+            t = S["by_ticket"].get(rec.get("ticket_id"))
+            if t is not None:
+                t.setdefault("human_decisions", []).append(rec)
+
+
+@app.on_event("startup")
+def startup():
+    _load()
+
+
+def _brief(t):
+    return {k: t[k] for k in ("ticket_id", "kind", "title", "verdict", "confidence", "severity", "first_seen", "last_seen", "rules", "categories", "pattern")} | {
+        "n_alerts": len(t["alert_ids"]), "escalate": t["escalation"]["escalate"], "escalate_to": t["escalation"].get("to", ""),
+        "has_report": t["ticket_id"] in S["reports"], "executed": len(t["executed_actions"]),
+        "pending_approvals": sum(1 for a in t["recommended_actions"] if a["requires_approval"]),
+        "human": (t.get("human_decisions") or [{}])[-1].get("decision"), "manipulation": bool(t.get("injection")),
+    }
+
+
+# ------------------------------------------------------------------------------------------- lectura
+@app.get("/api/summary")
+def summary():
+    m = S["metrics"]
+    return {**m, "mock_api": _mock_ok(), "llm": llm.available()["available"]}
+
+
+@app.get("/api/overview")
+def overview():
+    """Datos compactos para el embudo y la línea de tiempo del panel: una fila por alerta."""
+    tks = [t for t in S["tickets"] if not t["ticket_id"].startswith("TKT-LIVE")]
+    idx = {t["ticket_id"]: i for i, t in enumerate(tks)}
+    sev = {s: i for i, s in enumerate(["informational", "low", "medium", "high", "critical"])}
+    rows = []
+    for aid, r in S["results"].items():
+        if r.get("ticket_id") in idx:
+            rows.append([int(T.parse(r["created_at"]).timestamp()), idx[r["ticket_id"]], sev[r["severity"]], r["rule_id"]])
+    rules = sorted({x[3] for x in rows})
+    ridx = {r: i for i, r in enumerate(rules)}
+    for x in rows:
+        x[3] = ridx[x[3]]
+    return {
+        "alerts": rows, "rules": rules,
+        "tickets": [{"id": t["ticket_id"], "title": t["title"], "kind": t["kind"], "severity": t["severity"], "verdict": t["verdict"],
+                     "escalate": t["escalation"]["escalate"], "n": len(t["alert_ids"]), "first": t["first_seen"], "last": t["last_seen"],
+                     "categories": t.get("categories", []), "report": t["ticket_id"] in S["reports"]} for t in tks],
+        "by_rule": S["metrics"].get("by_rule", {}),
+        "catalog": {k: v["nombre"] for k, v in S["ds"].catalog.items()},
+    }
+
+
+@app.get("/api/tickets")
+def tickets(kind: str = "", severity: str = "", verdict: str = "", q: str = "", escalated: bool = False):
+    out = []
+    for t in S["tickets"]:
+        if kind and t["kind"] != kind:
+            continue
+        if severity and t["severity"] != severity:
+            continue
+        if verdict and t["verdict"] != verdict:
+            continue
+        if escalated and not t["escalation"]["escalate"]:
+            continue
+        if q and q.lower() not in (t["title"] + " " + " ".join(t["alert_ids"]) + json.dumps(t["affected"], ensure_ascii=False)).lower():
+            continue
+        out.append(_brief(t))
+    return {"total": len(out), "items": out}
+
+
+@app.get("/api/tickets/{tid}")
+def ticket(tid: str):
+    t = S["by_ticket"].get(tid)
+    if not t:
+        raise HTTPException(404)
+    alerts = []
+    for aid in t["alert_ids"][:300]:
+        r = S["results"][aid]
+        alerts.append({k: r[k] for k in ("alert_id", "rule_id", "rule_name", "created_at", "verdict", "confidence", "severity", "title")} | {"steps": len(r["trace"])})
+    return {**t, "alerts": alerts, "alerts_truncated": len(t["alert_ids"]) > 300, "has_report": tid in S["reports"]}
+
+
+@app.get("/api/alerts/{aid}")
+def alert(aid: str):
+    r = S["results"].get(aid) or S["live"].get(aid)
+    if not r:
+        raise HTTPException(404)
+    raw = S["ds"].alerts.get(aid)
+    return {**r, "raw_alert": raw, "runbook_text": S["ds"].runbooks.get(r.get("runbook"), "")}
+
+
+@app.get("/api/incidents")
+def incidents():
+    return [{"incident_id": r["incident_id"], "ticket_id": r["ticket_id"], "title": r["title"], "severity": S["by_ticket"][r["ticket_id"]]["severity"],
+             "patient_zero": r["patient_zero"], "n_alerts": len(r["alert_ids"]), "stats": r["stats"], "first_seen": S["by_ticket"][r["ticket_id"]]["first_seen"]}
+            for r in S["reports"].values()]
+
+
+@app.get("/api/incidents/{tid}")
+def incident(tid: str):
+    r = S["reports"].get(tid) or next((x for x in S["reports"].values() if x["incident_id"] == tid), None)
+    if not r:
+        raise HTTPException(404)
+    return r
+
+
+# ------------------------------------------------------------------------------------------- triaje en directo
+@app.post("/api/triage")
+def triage(payload: dict | list = Body(...)):
+    """Tría alertas nuevas (una o una lista) y las agrupa entre sí. Devuelve evaluaciones con traza y tickets."""
+    alerts = payload if isinstance(payload, list) else payload.get("alerts") or [payload]
+    ds = S["ds"]
+    tk = Toolkit(ds)
+    res = {}
+    with S["lock"]:
+        for a in alerts:
+            if "alert_id" not in a:
+                a["alert_id"] = "ALR-LIVE-" + uuid.uuid4().hex[:6].upper()
+            if a["alert_id"] not in ds.alerts:
+                ds.alerts[a["alert_id"]] = a
+                for k in ds.alert_keys(a):
+                    ds.alert_idx[k].append(a["alert_id"])
+            r = engine.triage(a, tk).to_dict()
+            res[a["alert_id"]] = r
+            S["live"][a["alert_id"]] = r
+    groups = CO.group(res)
+    tks = []
+    for i, g in enumerate(groups, 1):
+        t = CO.build_ticket(f"TKT-LIVE-{uuid.uuid4().hex[:4].upper()}-{i:02d}", g, res)
+        tks.append(t)
+        S["by_ticket"][t["ticket_id"]] = t
+        S["tickets"].append(t)
+        if t["kind"] == "incident" and t["escalation"]["escalate"]:
+            rep = INV.build_report(t, res, ds)
+            S["reports"][t["ticket_id"]] = rep
+    for aid, r in res.items():
+        r["ticket_id"] = next((t["ticket_id"] for t in tks if aid in t["alert_ids"]), None)
+        S["results"][aid] = r
+    return {"assessments": list(res.values()), "tickets": [_brief(t) for t in tks]}
+
+
+@app.get("/api/sample-alerts")
+def sample_alerts(n: int = 12):
+    """Alertas de ejemplo para la demo en directo (de la muestra de desarrollo)."""
+    p = os.path.join(S["ds"].root, "03_alertas", "alertas_muestra_desarrollo.jsonl")
+    rows = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+    return rows[:n]
+
+
+# ------------------------------------------------------------------------------------------- la persona decide
+def _mock_ok():
+    try:
+        return requests.get(MOCK_API + "/containment/log", timeout=0.8).ok
+    except Exception:
+        return False
+
+
+@app.post("/api/tickets/{tid}/actions")
+def execute_action(tid: str, body: dict = Body(...)):
+    """Ejecuta una acción recomendada. Si requiere aprobación, pide el token a /approvals con el nombre del aprobador
+    (la persona) y luego llama a /containment/{acción} de la API simulada."""
+    t = S["by_ticket"].get(tid)
+    if not t:
+        raise HTTPException(404)
+    idx = body.get("index")
+    act = t["recommended_actions"][idx] if idx is not None else body
+    api_action = act.get("api")
+    approver = (body.get("approver") or "").strip()
+    if act.get("requires_approval") and not approver:
+        raise HTTPException(400, f"Esta acción requiere aprobación de {act.get('approver') or 'N2'}: indica quién aprueba")
+    rec = {"timestamp": T.iso(dt.datetime.now(T.UTC)), "ticket_id": tid, "action": act["action"], "api": api_action, "target": act["target"],
+           "approver": approver or "IA (N1, permitido por política)", "justification": act.get("justification", ""), "requires_approval": act.get("requires_approval")}
+    if not api_action:
+        rec["result"] = "registrada (acción manual / notificación: la ejecuta una persona fuera del sistema)"
+    else:
+        try:
+            token = ""
+            if act.get("requires_approval"):
+                a = requests.post(MOCK_API + "/approvals", json={"action": api_action, "target": act["target"], "approver": approver,
+                                                                  "reason": f"{tid}: {act.get('justification', '')}"}, timeout=3)
+                a.raise_for_status()
+                token = a.json()["approval_token"]
+                rec["approval_token"] = token
+            c = requests.post(MOCK_API + f"/containment/{api_action}", json={"target": act["target"], "justification": act.get("justification", ""),
+                                                                              "approval_token": token, "ticket_id": tid}, timeout=3)
+            if c.status_code == 403:
+                rec["result"] = "rechazada por la API: " + c.json().get("detail", "")
+            else:
+                c.raise_for_status()
+                rec["result"] = c.json().get("result", "ok")
+        except requests.RequestException as ex:
+            rec["result"] = f"API simulada no disponible ({type(ex).__name__}); acción NO ejecutada"
+    os.makedirs(OUT, exist_ok=True)
+    with open(ACTIONS_LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    t["executed_actions"].append(rec)
+    return rec
+
+
+@app.post("/api/tickets/{tid}/decision")
+def decision(tid: str, body: dict = Body(...)):
+    """La persona confirma o corrige el veredicto de la IA (queda registrado para medir y reentrenar criterios)."""
+    t = S["by_ticket"].get(tid)
+    if not t:
+        raise HTTPException(404)
+    rec = {"timestamp": T.iso(dt.datetime.now(T.UTC)), "ticket_id": tid, "decision": body.get("decision", "confirm"),
+           "verdict": body.get("verdict") or t["verdict"], "severity": body.get("severity") or t["severity"],
+           "analyst": body.get("analyst", "analista"), "note": body.get("note", "")}
+    with open(DECISIONS_LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    t.setdefault("human_decisions", []).append(rec)
+    return rec
+
+
+@app.post("/api/demo/reset")
+def demo_reset():
+    """Deja la demo repetible: borra acciones y decisiones registradas (se guarda copia) y los tickets en directo."""
+    for p in (ACTIONS_LOG, DECISIONS_LOG):
+        if os.path.exists(p):
+            os.replace(p, p + ".bak")
+    for t in S["tickets"]:
+        t["executed_actions"] = []
+        t.pop("human_decisions", None)
+    S["tickets"] = [t for t in S["tickets"] if not t["ticket_id"].startswith("TKT-LIVE")]
+    S["by_ticket"] = {t["ticket_id"]: t for t in S["tickets"]}
+    return {"ok": True}
+
+
+@app.get("/api/actions")
+def actions():
+    rows = [json.loads(l) for l in open(ACTIONS_LOG, encoding="utf-8")] if os.path.exists(ACTIONS_LOG) else []
+    return rows[::-1]
+
+
+# ------------------------------------------------------------------------------------------- IA generativa (Ollama)
+def _case(tid):
+    t = S["by_ticket"].get(tid)
+    if not t:
+        raise HTTPException(404)
+    rep = S["reports"].get(tid)
+    wf = WF.build(t, S["results"], rep)
+    return t, llm.case_context(t, [S["results"][a] for a in t["alert_ids"][:30] if a in S["results"]], rep, wf)
+
+
+@app.get("/api/llm/status")
+def llm_status():
+    return llm.available()
+
+
+def _stream_text(gen, tid=None, save=False):
+    def run():
+        buf = []
+        try:
+            for ch in gen:
+                buf.append(ch)
+                yield ch
+        except Exception as ex:
+            yield f"\n\n[La IA local no ha podido responder: {type(ex).__name__}. ¿Está Ollama arrancado?]"
+            return
+        if save and tid and buf:
+            llm.store(tid, "".join(buf))
+    return StreamingResponse(run(), media_type="text/plain; charset=utf-8")
+
+
+@app.get("/api/llm/analyze/{tid}")
+def llm_analyze(tid: str, refresh: bool = False):
+    t, ctx = _case(tid)
+    c = None if refresh else llm.cached(tid)
+    if c:
+        import time as _t
+
+        def replay():
+            for i in range(0, len(c["text"]), 24):
+                yield c["text"][i:i + 24]
+                _t.sleep(0.012)
+        return StreamingResponse(replay(), media_type="text/plain; charset=utf-8", headers={"X-Cached": c["at"]})
+    if not llm.available()["available"]:
+        raise HTTPException(503, llm.available()["reason"])
+    return _stream_text(llm.stream(llm.analyze_messages(ctx)), tid, save=True)
+
+
+@app.post("/api/llm/chat/{tid}")
+def llm_chat(tid: str, body: dict = Body(...)):
+    t, ctx = _case(tid)
+    if not llm.available()["available"]:
+        raise HTTPException(503, llm.available()["reason"])
+    return _stream_text(llm.stream(llm.chat_messages(ctx, body.get("history") or [], body.get("question", "")), num_predict=380))
+
+
+@app.post("/api/llm/sim")
+def llm_sim(body: dict = Body(...)):
+    item = body["item"]
+    key = "sim|" + item["alert_id"] + "|" + (item.get("mutation") or "")
+    c = llm.cached(key)
+    if c:
+        import time as _t
+
+        def replay():
+            for i in range(0, len(c["text"]), 24):
+                yield c["text"][i:i + 24]
+                _t.sleep(0.012)
+        return StreamingResponse(replay(), media_type="text/plain; charset=utf-8", headers={"X-Cached": c["at"]})
+    if not llm.available()["available"]:
+        raise HTTPException(503, llm.available()["reason"])
+    ctx = llm.sim_context(item)
+    return _stream_text(llm.stream([{"role": "system", "content": llm.SYSTEM}, {"role": "user", "content": ctx + "\n\n" + llm.SIM_PROMPT}]), key, save=True)
+
+
+# ------------------------------------------------------------------------------------------- seguimiento
+@app.get("/api/workflow")
+def workflow_list(filter: str = ""):
+    out = []
+    for t in S["tickets"]:
+        w = WF.build(t, S["results"], S["reports"].get(t["ticket_id"]))
+        if filter == "human" and not w["needs_human"]:
+            continue
+        if filter == "auto" and w["needs_human"]:
+            continue
+        if filter == "approval" and not w["pending_approvals"]:
+            continue
+        w["phases"] = [{"key": p["key"], "name": p["name"], "status": p["status"]} for p in w["phases"]]
+        out.append(w)
+    rank = {"Esperando aprobación": 0, "Esperando a un analista": 1, "En curso, automático": 2, "Cerrado": 3}
+    sev = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4}
+    out.sort(key=lambda w: (rank.get(w["state"], 9), sev.get(w["severity"], 9), w["first_seen"]))
+    return {"items": out, "counts": {k: sum(1 for w in out if w["state"] == k) for k in rank}}
+
+
+@app.get("/api/workflow/{tid}")
+def workflow_one(tid: str):
+    t = S["by_ticket"].get(tid)
+    if not t:
+        raise HTTPException(404)
+    return WF.build(t, S["results"], S["reports"].get(tid))
+
+
+# ------------------------------------------------------------------------------------------- simulador
+@app.get("/api/sim/scenarios")
+def sim_scenarios():
+    return SIM.scenarios(S["tickets"], S["reports"])
+
+
+@app.get("/api/sim/mutations")
+def sim_mutations():
+    return SIM.MUTATIONS
+
+
+@app.get("/api/sim/search")
+def sim_search(rule: str = "", q: str = "", n: int = 20):
+    ds = S["ds"]
+    out = []
+    for aid in ds.alert_order:
+        a = ds.alerts[aid]
+        if "LIVE" in aid:
+            continue
+        if rule and a.get("rule_id") != rule:
+            continue
+        if q and q.lower() not in json.dumps(a, ensure_ascii=False).lower():
+            continue
+        out.append({"alert_id": aid, "rule_id": a.get("rule_id"), "rule_name": a.get("rule_name"), "created_at": a.get("created_at"), "severity": a.get("severity")})
+        if len(out) >= n:
+            break
+    return {"rules": sorted({a.get("rule_id") for a in ds.alerts.values() if a.get("rule_id")}), "items": out}
+
+
+@app.post("/api/sim/run")
+def sim_run(body: dict = Body(...)):
+    ds = S["ds"]
+    alerts = list(body.get("alerts") or [])
+    for aid in body.get("alert_ids") or []:
+        if aid in ds.alerts:
+            alerts.append(ds.alerts[aid])
+    if body.get("mutation") and alerts:
+        alerts = [SIM.mutate(ds, a, body["mutation"]) for a in alerts]
+    if not alerts:
+        raise HTTPException(400, "No hay alertas que simular")
+    with S["lock"]:
+        return SIM.run(ds, alerts[:500])
+
+
+@app.post("/api/sim/mutate")
+def sim_mutate(body: dict = Body(...)):
+    return SIM.mutate(S["ds"], body["alert"], body["mutation"])
+
+
+@app.get("/api/sim/labels")
+def sim_labels():
+    return SIM.labels()
+
+
+@app.post("/api/sim/labels")
+def sim_label_save(body: dict = Body(...)):
+    if not body.get("alert_id") or not body.get("verdict"):
+        raise HTTPException(400, "Indica alert_id y verdict")
+    return SIM.save_label(body)
+
+
+@app.post("/api/sim/validate")
+def sim_validate(body: dict = Body(default={})):
+    ds = S["ds"]
+    labs = SIM.labels()
+    ids = [a for a in labs if a in ds.alerts]
+    extra = body.get("sample", 0)
+    if extra:
+        import random
+        rnd = random.Random(7)
+        ids += rnd.sample([a for a in ds.alert_order if a not in labs and "LIVE" not in a], min(extra, 2000))
+    with S["lock"]:
+        out = SIM.run(ds, [ds.alerts[a] for a in ids])
+    out["results"] = [{k: v for k, v in r.items() if k not in ("trace", "explain")} for r in out["results"]]
+    return out
+
+
+@app.get("/api/export/tickets.jsonl")
+def export_tickets():
+    return FileResponse(os.path.join(OUT, "tickets.jsonl"), filename="tickets.jsonl")
+
+
+@app.get("/api/export/incidents.json")
+def export_incidents():
+    return FileResponse(os.path.join(OUT, "incidents.json"), filename="incidents.json")
+
+
+app.mount("/", StaticFiles(directory=os.path.join(ROOT, "ui"), html=True), name="ui")

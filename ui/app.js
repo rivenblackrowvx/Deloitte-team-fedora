@@ -1,0 +1,699 @@
+// Tarvia SOC · interfaz. Toda la lógica está en la API (/api/*); esto la pinta.
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const QS = new URLSearchParams(location.search);
+const SYNC = QS.has("sync");
+if (SYNC) document.body.classList.add("sync");
+const syncApi = (p, o) => { const x = new XMLHttpRequest(); x.open((o && o.method) || "GET", p, false); if (o && o.headers) for (const k in o.headers) x.setRequestHeader(k, o.headers[k]); x.send(o && o.body); if (x.status >= 400) return Promise.reject(new Error(x.responseText)); return Promise.resolve(JSON.parse(x.responseText)); };
+const api = SYNC ? syncApi : async (p, o) => { const r = await fetch(p, o); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText); return r.json(); };
+const post = (p, body) => api(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+const nf = n => Number(n).toLocaleString("es-ES");
+const fmtLocal = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtDay = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", day: "numeric", month: "short" });
+const fmtHour = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" });
+const wdMadrid = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Madrid", weekday: "short" });
+const when = s => s ? fmtLocal.format(new Date(s)) : "";
+const sleep = ms => new Promise(r => setTimeout(r, SYNC ? 0 : ms));
+const SEVW = { critical: "Crítica", high: "Alta", medium: "Media", low: "Baja", informational: "Informativa" };
+const VERD = { true_positive: "Verdadero positivo", benign_true_positive: "Benigno autorizado", false_positive: "Falso positivo", needs_more_info: "Falta información" };
+const KIND = { incident: "Incidente", batch: "Lote", single: "Ticket" };
+const sv = s => `<i class="sv ${s}" title="Severidad ${SEVW[s] || s}"></i>`;
+const S = { view: "overview", tickets: [], sel: null, f: { kind: "", q: "", esc: false }, ov: null, summary: null, inc: [], isel: null };
+function toast(m) { const d = document.createElement("div"); d.className = "toast"; d.textContent = m; document.body.append(d); setTimeout(() => d.remove(), 3600); }
+
+// ------------------------------------------------------------------------------------------- vistas
+function setView(v) {
+  S.view = v;
+  $$(".rail button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  $$(".view").forEach(x => x.classList.toggle("on", x.id === "v-" + v));
+  closeSheet();
+  if (v === "overview") return loadOverview();
+  if (v === "queue") return loadQueue();
+  if (v === "investigation") return loadIncidents();
+  if (v === "live") return loadLive();
+  if (v === "tracking") return loadTracking();
+  if (v === "simulator") return loadSimulator();
+  if (v === "actions") return loadLog();
+}
+$$(".rail button").forEach(b => b.onclick = () => setView(b.dataset.v));
+$("#gsearch").onkeydown = e => { if (e.key === "Enter") { S.f.q = e.target.value; S.sel = null; setView("queue"); } };
+
+async function loadStatus() {
+  const s = S.summary = await api("/api/summary");
+  $("#st-api").classList.toggle("on", !!s.mock_api); $("#st-llm").classList.toggle("on", !!s.llm);
+  $("#st-api").parentElement.title = s.mock_api ? "Conectada: las acciones aprobadas se ejecutan" : "Apagada: arráncala con run.sh";
+  return s;
+}
+
+// ------------------------------------------------------------------------------------------- panel
+function countUp(el, to, ms = 1100, pct) {
+  const fmt = v => pct ? v.toFixed(1).replace(".", ",") + " %" : nf(Math.round(v));
+  if (SYNC) { el.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const f = t => { const p = Math.min(1, (t - t0) / ms); el.textContent = fmt(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+}
+async function loadOverview() {
+  const [s, ov, wf, acts] = await Promise.all([loadStatus(), S.ov ? Promise.resolve(S.ov) : api("/api/overview"), api("/api/workflow"), api("/api/actions")]);
+  S.ov = ov; const h = s.headline;
+  const waitAp = wf.counts["Esperando aprobación"] || 0, autoRun = wf.counts["En curso, automático"] || 0;
+  const tiles = [
+    { big: true, html: `<b>${nf(h.alertas)} <small>alertas</small></b><span>en 4 semanas, convertidas en ${h.tickets} tickets</span>` },
+    { v: h.tickets_escalados, l: "incidentes al N2", go: "investigation" },
+    { v: h.alertas_en_tickets_escalados, l: "alertas que ve una persona", go: "queue" },
+    { v: h.pct_alertas_sin_intervencion, l: "resuelto sin humano", pct: true },
+    { v: waitAp, l: "casos esperando tu aprobación", go: "tracking", alert: waitAp > 0 },
+    { v: autoRun, l: "en curso automático", go: "tracking" },
+    { v: acts.length, l: "acciones ejecutadas", go: "actions" },
+    { v: Math.round(h.segundos_total), l: "segundos de triaje" },
+  ];
+  $("#kpis").innerHTML = tiles.map(t => t.big ? `<div class="kpi big">${t.html}</div>` : `<div class="kpi ${t.alert ? "alert" : ""}" ${t.go ? `data-go="${t.go}"` : ""}><b>0</b><span>${t.l}</span></div>`).join("");
+  $$("#kpis .kpi:not(.big) b").forEach((b, i) => countUp(b, tiles[i + 1].v, 1000, tiles[i + 1].pct));
+  $$("[data-go]").forEach(x => x.onclick = () => setView(x.dataset.go));
+  $("#ovhead").innerHTML = `Del SIEM a la persona: ${nf(h.alertas)} alertas, ${nf(h.alertas_en_tickets_escalados)} necesitan a alguien`;
+  const att = wf.items.filter(w => w.needs_human).slice(0, 14);
+  $("#attn").innerHTML = att.map(w => `<div class="att" data-t="${w.ticket_id}">${sv(w.severity)}<div><div class="ttl">${esc(w.title.split(" ⟶ ").pop())}</div><div class="why"><b>${esc(w.state)}</b> · ${esc(w.next_step)}</div></div></div>`).join("") || `<div class="empty">Nada pendiente. Todo lo demás lo ha resuelto la IA.</div>`;
+  $$("#attn .att").forEach(x => x.onclick = () => openTracking(x.dataset.t));
+  renderMix(s);
+  Funnel.init(ov);
+  renderGantt(); renderRules();
+  if (!Demo.on) { if (SYNC) Funnel.collapse(true); else { Funnel.scatter(); setTimeout(() => Funnel.collapse(), 1600); } }
+}
+function renderMix(s) {
+  const v = s.verdicts, tot = Object.values(v).reduce((a, b) => a + b, 0), sev = s.alert_severity;
+  const bar = (l, n, t, cls) => `<div class="b"><span>${l}</span><div class="meter"><i class="${cls || ""}" style="width:${(100 * n / t).toFixed(1)}%"></i></div><span class="n">${nf(n)}</span></div>`;
+  $("#mix").innerHTML = `<div class="bars"><div class="small dim">Veredicto de cada alerta</div>${bar("Verdadero +", v.true_positive || 0, tot)}${bar("Benigno", v.benign_true_positive || 0, tot, "gray")}${bar("Falso +", v.false_positive || 0, tot, "gray")}${bar("Falta info", v.needs_more_info || 0, tot)}
+    <div class="small dim" style="margin-top:8px">Severidad final (tras la matriz)</div>${["critical", "high", "medium", "low", "informational"].map(k => bar(SEVW[k], sev[k] || 0, tot, k === "informational" || k === "low" ? "gray" : "")).join("")}</div>`;
+}
+const Funnel = {
+  init(ov) {
+    this.cv = $("#funnel"); this.ctx = this.cv.getContext("2d"); this.ov = ov;
+    this.esc = ov.tickets.map(t => t.escalate); this.n = ov.alerts.length; this.mode = "idle";
+    let mn = Infinity, mx = -Infinity; ov.alerts.forEach(a => { if (a[0] < mn) mn = a[0]; if (a[0] > mx) mx = a[0]; }); this.tmin = mn; this.tmax = mx;
+    const rc = {}; ov.alerts.forEach(a => rc[a[3]] = (rc[a[3]] || 0) + 1);
+    this.ruleOrder = Object.keys(rc).sort((a, b) => rc[b] - rc[a]).map(Number);
+    this.rand = new Float32Array(this.n * 2).map(() => Math.random());
+    this.layout();
+    if (!this.bound) {
+      this.bound = true;
+      window.addEventListener("resize", () => { if (S.view === "overview" && this.ov) { this.layout(); this.draw(1, this.mode === "collapse" ? 1 : 0); } });
+      this.cv.onmousemove = e => this.hover(e); this.cv.onmouseleave = () => $("#ftip").style.display = "none"; this.cv.onclick = e => this.click(e);
+    }
+  },
+  layout() {
+    const wrap = $("#funnelwrap"); const dpr = window.devicePixelRatio || 1;
+    const W = this.W = wrap.clientWidth, H = this.H = Math.max(200, wrap.clientHeight);
+    this.cv.width = W * dpr; this.cv.height = H * dpr; this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const ov = this.ov, n = this.n, pad = 14, top = 30;
+    this.sx = new Float32Array(n); this.sy = new Float32Array(n); this.ex = new Float32Array(n); this.ey = new Float32Array(n); this.sz = new Float32Array(n);
+    const lanes = this.ruleOrder.length, laneH = (H - top - pad) / lanes, rIdx = {}; this.ruleOrder.forEach((r, i) => rIdx[r] = i);
+    const span = this.tmax - this.tmin || 1, xw = W - pad * 2;
+    ov.alerts.forEach((a, i) => { this.sx[i] = pad + (a[0] - this.tmin) / span * xw; this.sy[i] = top + (rIdx[a[3]] + this.rand[i * 2]) * laneH; });
+    const split = W * 0.64, R1 = this.R1 = { x: pad, y: top, w: split - pad * 2, h: H - top - pad };
+    const noise = [], escd = []; ov.alerts.forEach((a, i) => (this.esc[a[1]] ? escd : noise).push(i));
+    const ts = {}; noise.forEach(i => ts[ov.alerts[i][1]] = (ts[ov.alerts[i][1]] || 0) + 1);
+    noise.sort((a, b) => (ts[ov.alerts[b][1]] - ts[ov.alerts[a][1]]) || (ov.alerts[a][1] - ov.alerts[b][1]) || (ov.alerts[a][0] - ov.alerts[b][0]));
+    const cell = this.cell = Math.max(2, Math.floor(Math.sqrt(R1.w * R1.h / noise.length))); const cols = this.cols = Math.floor(R1.w / cell);
+    this.grid = new Int32Array(noise.length); this.noiseN = noise.length;
+    this.tone = {}; let par = 0; const seenT = new Set(); noise.forEach(i => { const t = ov.alerts[i][1]; if (!seenT.has(t)) { seenT.add(t); this.tone[t] = (par++) % 2; } });
+    noise.forEach((i, k) => { this.ex[i] = R1.x + (k % cols) * cell; this.ey[i] = R1.y + Math.floor(k / cols) * cell; this.sz[i] = Math.max(1.5, cell - 1); this.grid[k] = i; });
+    const R2 = this.R2 = { x: split + 16, y: top, w: W - split - pad - 16, h: H - top - pad };
+    const groups = {}; escd.forEach(i => (groups[ov.alerts[i][1]] = groups[ov.alerts[i][1]] || []).push(i));
+    const order = Object.keys(groups).map(Number).sort((a, b) => (ov.tickets[a].first < ov.tickets[b].first ? -1 : 1));
+    let d = 8, per, rowH;
+    const fit = () => { per = Math.max(1, Math.floor((R2.w * 0.36) / (d + 2))); rowH = order.map(g => Math.max(16, Math.ceil(groups[g].length / per) * (d + 2) + 5)); return rowH.reduce((a, b) => a + b, 0) <= R2.h || d <= 3; };
+    while (!fit()) d--;
+    let y = R2.y + Math.max(0, (R2.h - rowH.reduce((a, b) => a + b, 0)) / 2);
+    this.clusters = order.map((g, gi) => { const c = { t: g, x: R2.x + R2.w * 0.62, y, h: rowH[gi], n: groups[g].length };
+      groups[g].forEach((i, k) => { this.ex[i] = c.x + (k % per) * (d + 2); this.ey[i] = y + Math.floor(k / per) * (d + 2) + 3; this.sz[i] = d; }); y += rowH[gi]; return c; });
+  },
+  scatter() { this.mode = "scatter"; this.t0 = performance.now(); this.loop(); },
+  collapse(instant) { if (this.mode !== "scatter" && !instant) this.t0 = performance.now() - 2000; if (instant) this.t0 = performance.now() - 9e5; this.mode = "collapse"; this.t1 = performance.now() - (instant ? 9e5 : 0); this.loop(); },
+  loop() {
+    cancelAnimationFrame(this.raf);
+    const f = () => { const now = performance.now(); const pa = Math.min(1, (now - this.t0) / 1200); const pb = this.mode === "collapse" ? Math.min(1, (now - this.t1) / 2600) : 0;
+      this.draw(pa, pb); if (pa < 1 || (this.mode === "collapse" && pb < 1)) this.raf = requestAnimationFrame(f); };
+    f();
+  },
+  draw(pa, pb) {
+    const c = this.ctx, W = this.W, H = this.H, ov = this.ov; c.clearRect(0, 0, W, H);
+    const ease = x => 1 - Math.pow(1 - x, 3);
+    for (let i = 0; i < this.n; i++) {
+      const a = ov.alerts[i], escd = this.esc[a[1]];
+      if (pa < (this.sx[i] / W) * 0.75) continue;
+      let q = 0; if (pb > 0) { const del = this.rand[i * 2 + 1] * 0.3 + (escd ? 0.22 : 0); q = ease(Math.max(0, Math.min(1, (pb - del) / 0.48))); }
+      const x = this.sx[i] + (this.ex[i] - this.sx[i]) * q, y = this.sy[i] + (this.ey[i] - this.sy[i]) * q, s = 2.2 + (this.sz[i] - 2.2) * q;
+      const g = escd ? 0 : Math.round(20 + ((this.tone[a[1]] ? 158 : 196) - 20) * q);
+      c.globalAlpha = escd ? 1 : 0.6 + 0.4 * q; c.fillStyle = `rgb(${g},${g},${g})`; c.fillRect(x, y, s, s);
+    }
+    c.globalAlpha = 1; c.fillStyle = "#000"; c.font = "600 13px Archivo, system-ui";
+    if (pb < 0.1) c.fillText("Así llegan del SIEM: cada punto es una alerta, colocada por fecha y por regla", 14, 18);
+    if (pb > 0.9) {
+      c.fillText(`${nf(this.noiseN)} alertas resueltas por la IA, agrupadas por motivo`, this.R1.x, 18);
+      c.fillText(`${nf(this.n - this.noiseN)} alertas en ${this.clusters.length} incidentes para el N2`, this.R2.x, 18);
+      c.font = "12px Archivo, system-ui";
+      this.clusters.forEach(cl => { const full = ov.tickets[cl.t].title.split(" ⟶ ").pop(); let txt = full; const maxw = this.R2.w * 0.6 - 10;
+        while (c.measureText(txt).width > maxw && txt.length > 8) txt = txt.slice(0, -2); if (txt !== full) txt = txt.trim() + "…"; c.fillText(txt, this.R2.x, cl.y + 11); });
+    }
+  },
+  pick(e) {
+    if (this.mode !== "collapse") return null;
+    const r = this.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (x >= this.R1.x && x < this.R1.x + this.cols * this.cell && y >= this.R1.y) { const k = Math.floor((y - this.R1.y) / this.cell) * this.cols + Math.floor((x - this.R1.x) / this.cell); if (k >= 0 && k < this.noiseN) return { t: this.ov.alerts[this.grid[k]][1], x, y }; }
+    for (const cl of this.clusters) if (y >= cl.y && y < cl.y + cl.h && x >= this.R2.x) return { t: cl.t, x, y, inc: true };
+    return null;
+  },
+  hover(e) {
+    const p = this.pick(e), tip = $("#ftip"); if (!p) { tip.style.display = "none"; this.cv.style.cursor = "default"; return; }
+    const t = this.ov.tickets[p.t]; this.cv.style.cursor = "pointer";
+    tip.innerHTML = `<b>${esc(t.title)}</b><br>${nf(t.n)} alerta${t.n > 1 ? "s" : ""}, ${VERD[t.verdict].toLowerCase()}, severidad ${SEVW[t.severity].toLowerCase()}${t.escalate ? ". Sube al N2" : ". Lo resuelve la IA"}`;
+    tip.style.display = "block"; tip.style.left = Math.min(p.x + 14, this.W - 350) + "px"; tip.style.top = Math.min(p.y + 14, this.H - 60) + "px";
+  },
+  click(e) { const p = this.pick(e); if (!p) return; const t = this.ov.tickets[p.t]; if (p.inc && t.report) openIncident(t.id); else openTicketInQueue(t.id); },
+};
+
+function renderGantt() {
+  const ov = S.ov, T = ov.tickets.map((t, i) => ({ ...t, i })).filter(t => t.escalate).sort((a, b) => a.first < b.first ? -1 : 1);
+  const t0 = Funnel.tmin, t1 = Funnel.tmax, span = t1 - t0;
+  const pct = s => ((s - t0) / span * 100).toFixed(2) + "%";
+  const byT = {}; ov.alerts.forEach(a => (byT[a[1]] = byT[a[1]] || []).push(a));
+  let shade = "", ticks = "";
+  for (let d = Math.floor(t0 / 86400) * 86400 - 7200; d < t1; d += 86400) {
+    const wd = wdMadrid.format(new Date((d + 43200) * 1000));
+    const a = Math.max(d, t0), b = Math.min(d + 86400, t1);
+    if ((wd === "Sat" || wd === "Sun") && b > a) shade += `<i class="g-weekend" style="left:${pct(a)};width:${((b - a) / span * 100).toFixed(2)}%"></i>`;
+    if (wd === "Mon" && d > t0 && (d - t0) / span < 0.94) ticks += `<span style="left:${pct(d)}">${fmtDay.format(new Date((d + 43200) * 1000))}</span>`;
+  }
+  $("#gantt").innerHTML = `<div class="g-axis"><span>Trama: fines de semana, cuando nadie mira la consola</span><div class="ticks">${ticks}</div></div>` + T.map(t => {
+    const pts = (byT[t.i] || []).map(a => `<i class="g-dot ${a[2] >= 4 ? "c" : ""}" style="left:${pct(a[0])}"></i>`).join("");
+    const a = Date.parse(t.first) / 1000, b = Date.parse(t.last) / 1000;
+    return `<div class="g-row" data-t="${t.id}" title="${esc(t.title)}"><div class="g-lbl">${sv(t.severity)}<span>${esc(t.title.split(" ⟶ ").pop())}</span></div><div class="g-track">${shade}<i class="g-bar" style="left:${pct(a)};width:max(2px,${((b - a) / span * 100).toFixed(2)}%)"></i>${pts}</div></div>`;
+  }).join("");
+  $$("#gantt .g-row").forEach(r => r.onclick = () => openIncident(r.dataset.t));
+}
+
+function renderRules() {
+  const ov = S.ov, by = {}; ov.alerts.forEach(a => { const r = ov.rules[a[3]]; by[r] = by[r] || { n: 0, e: 0 }; by[r].n++; if (ov.tickets[a[1]].escalate) by[r].e++; });
+  const rows = Object.entries(by).sort((a, b) => b[1].n - a[1].n);
+  $("#rules").innerHTML = `<table><tbody>${rows.map(([r, v]) => { const pct = 100 * (v.n - v.e) / v.n;
+    return `<tr title="${esc(r)}"><td class="narrow" style="max-width:220px;overflow:hidden;text-overflow:ellipsis">${esc(ov.catalog[r] || r)}</td><td class="n">${nf(v.n)}</td><td style="width:32%"><div class="meter"><i class="gray" style="width:${pct}%"></i></div></td><td class="n">${v.e ? `<b>${v.e} al N2</b>` : `<span class="muted">resueltas</span>`}</td></tr>`; }).join("")}</tbody></table>`;
+}
+
+// ------------------------------------------------------------------------------------------- cola
+async function loadQueue() {
+  const f = S.f;
+  $("#qf").innerHTML = `<div class="seg">${[["", "Todo"], ["incident", "Incidentes"], ["batch", "Lotes de ruido"], ["single", "Sueltos"]].map(([k, l]) => `<button data-k="${k}" class="${f.kind === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div style="display:flex;gap:12px;align-items:center;justify-content:space-between"><label><input type="checkbox" id="fesc" ${f.esc ? "checked" : ""}> Solo lo que sube al N2</label><span class="qcount" id="qcount"></span></div>
+    ${f.q ? `<div style="display:flex;gap:6px;align-items:center"><span class="tag line">Búsqueda: ${esc(f.q)}</span><button class="tag" id="qclr">Quitar</button></div>` : ""}`;
+  $$("#qf .seg button").forEach(b => b.onclick = () => { f.kind = b.dataset.k; loadQueue(); });
+  $("#fesc").onchange = e => { f.esc = e.target.checked; loadQueue(); };
+  if ($("#qclr")) $("#qclr").onclick = () => { f.q = ""; $("#gsearch").value = ""; loadQueue(); };
+  await loadQueueSilently();
+  const total = S.tickets.reduce((a, t) => a + t.n_alerts, 0);
+  $("#qcount").textContent = `${S.tickets.length} tickets con ${nf(total)} alertas`;
+  const target = (S.sel && S.tickets.some(t => t.ticket_id === S.sel)) ? S.sel : (S.sel || (S.tickets[0] && S.tickets[0].ticket_id));
+  if (target) await openTicket(target);
+}
+async function loadQueueSilently() { const p = {}; if (S.f.kind) p.kind = S.f.kind; if (S.f.q) p.q = S.f.q; if (S.f.esc) p.escalated = "true"; const qs = new URLSearchParams(p); S.tickets = (await api("/api/tickets?" + qs)).items; renderQList(); }
+function renderQList() {
+  $("#qlist").innerHTML = S.tickets.map(t => `<div class="trow ${t.escalate ? "" : "ai"} ${S.sel === t.ticket_id ? "sel" : ""}" data-id="${t.ticket_id}">
+    ${sv(t.severity)}<div><div class="ttl">${esc(t.title)}</div><div class="tmeta">${t.escalate ? `<span class="tag ink">N2</span>` : `<span class="tag">Resuelto por la IA</span>`}
+    <span>${KIND[t.kind]}</span><span>${nf(t.n_alerts)} alerta${t.n_alerts > 1 ? "s" : ""}</span><span>${VERD[t.verdict]}</span>
+    ${t.manipulation ? `<span class="tag line">Intento de manipulación</span>` : ""}${t.executed ? `<span class="tag line">${t.executed} acción${t.executed > 1 ? "es" : ""}</span>` : ""}${t.human ? `<span class="tag line">Revisado</span>` : ""}</div></div></div>`).join("") || `<div class="empty">Ningún ticket con esos filtros.</div>`;
+  $$("#qlist .trow").forEach(r => r.onclick = () => openTicket(r.dataset.id));
+}
+async function openTicketInQueue(id) { S.sel = id; if (S.view !== "queue") await setView("queue"); else await openTicket(id); const r = $(`#qlist [data-id="${id}"]`); if (r) r.scrollIntoView({ block: "nearest" }); }
+
+function mathSteps(rat) {
+  const [body, res] = String(rat).split("⇒"); const parts = body.split(/;\s*/).filter(Boolean);
+  return parts.map(p => `<div>${esc(p.replace(/^Severidad del ticket = la de su alerta más grave \([^)]*\):\s*/, ""))}</div>`).join("") + (res ? `<div class="res">Severidad final: ${esc(res.replace(/\.$/, "").trim())}</div>` : "");
+}
+function actRow(t, a, i, dark) {
+  const done = (t.executed_actions || []).find(x => x.action === a.action && x.target === a.target);
+  const label = a.requires_approval ? (a.api ? "Aprobar y ejecutar" : "Aprobar") : (a.api ? "Ejecutar" : "Registrar");
+  return `<div class="act" data-row="${i}"><div><b>${esc(a.action.replace(/_/g, " "))}</b> <span class="mono">${esc(a.target)}</span><small>${esc(a.justification || "")}${a.requires_approval ? ` Aprueba: ${esc(a.approver || "N2")}.` : ""}</small></div>
+    <div>${done ? `<span class="done">${esc(String(done.result).startsWith("ok") ? "Hecho" : done.result)}, ${esc(done.approver)}</span>` : `<button class="btn ${dark ? "solid" : ""}" data-i="${i}">${label}</button>`}</div></div>`;
+}
+async function openTicket(id) {
+  S.sel = id; renderQList();
+  const t = await api("/api/tickets/" + id); S.cur = t;
+  const human = t.recommended_actions.map((a, i) => [a, i]).filter(([a]) => a.requires_approval);
+  const auto = t.recommended_actions.map((a, i) => [a, i]).filter(([a]) => !a.requires_approval && a.action !== "close");
+  const ev = [...t.evidence].sort((a, b) => (a.kind === "malicious" ? 0 : 1) - (b.kind === "malicious" ? 0 : 1));
+  $("#qdetail").innerHTML = `
+    <div class="d-top">${sv(t.severity)}<span class="sevword">Severidad ${SEVW[t.severity].toLowerCase()}</span><span class="tag">${KIND[t.kind]}</span><span class="tag">${nf(t.alert_ids.length)} alerta${t.alert_ids.length > 1 ? "s" : ""}</span><span class="mono muted">${t.ticket_id}</span><span class="muted">${when(t.first_seen)}${t.first_seen !== t.last_seen ? " a " + when(t.last_seen) : ""}</span></div>
+    <h2 class="d-title">${esc(t.title)}</h2>
+    ${t.injection && t.injection.length ? `<div class="inj"><b>!</b><div>Los datos contienen texto que intenta dar órdenes al sistema: <q>${esc(t.injection[0].excerpt.replace(/<[^>]+>/g, " ").slice(0, 200))}…</q><br>El sistema lo trata como dato, no lo obedece y lo cuenta como prueba de ataque.</div></div>` : ""}
+    <div class="decide">
+      <div class="ai"><h4>Lo que ha decidido la IA</h4>
+        <div class="vbig">${VERD[t.verdict]}</div><div class="muted small">Confianza ${Math.round(t.confidence * 100)} %</div><div class="conf"><i data-w="${t.confidence * 100}"></i></div>
+        <div class="math">${mathSteps(t.severity_rationale)}</div>
+        <div class="esc">${t.escalation.escalate ? `<b>Sube a ${esc(t.escalation.to)}.</b> ${esc(t.escalation.reason)}` : `<b>No necesita a nadie.</b> Se cierra con su argumento y entra en la revisión diaria en lote.`}</div>
+        <div style="margin-top:12px;display:flex;gap:8px">${t.has_report ? `<button class="btn solid" id="torep">Ver la cadena de ataque</button>` : ""}<button class="btn ghost" id="llm">Preguntar a Vigía</button></div>
+      </div>
+      <div class="hu"><h4>Lo que decides tú</h4>
+        <div class="small" style="color:#bdbdbd">Nada disruptivo se ejecuta sin un nombre. Escribe quién aprueba:</div>
+        <input id="appr" placeholder="Nombre de quien aprueba" value="${esc(storeGet("approver"))}">
+        <div style="display:flex;gap:8px"><button class="btn solid" data-d="confirm">Confirmar veredicto</button><button class="btn" data-d="reject">Corregir veredicto</button></div>
+        <div class="small" style="margin-top:8px;color:#bdbdbd">${(t.human_decisions || []).map(d => `Revisado por ${esc(d.analyst)}: ${d.decision === "confirm" ? "confirmado" : "corregido a " + esc(VERD[d.verdict] || d.verdict)}. ${esc(d.note)}`).join("<br>")}</div>
+        ${human.length ? `<div class="pend"><h4>Pendiente de tu aprobación</h4>${human.map(([a, i]) => actRow(t, a, i, true)).join("")}</div>` : `<div class="pend small" style="color:#bdbdbd">No hay acciones que requieran aprobación.</div>`}
+      </div>
+    </div>
+    <section class="sec"><h4>Qué ha pasado</h4><p class="summary">${esc(t.summary)}</p></section>
+    ${auto.length ? `<section class="sec"><h4>Lo que la IA puede hacer ya, porque la política lo permite al N1</h4>${auto.map(([a, i]) => actRow(t, a, i)).join("")}</section>` : ""}
+    ${t.open_questions.length ? `<section class="sec"><h4>Lo que la IA no ha podido resolver</h4>${t.open_questions.map(q => `<div class="bul">${esc(q)}</div>`).join("")}</section>` : ""}
+    <section class="sec"><h4>En qué se basa</h4>${ev.map(e => `<div class="ev ${e.kind}"><i></i><div><span class="mono">${esc(e.source)} ${esc(e.event_id)}</span>${esc(e.finding)}</div></div>`).join("")}</section>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => $$("#qdetail .conf i").forEach(i => i.style.width = i.dataset.w + "%")));
+  $("#appr").oninput = e => storeSet("approver", e.target.value);
+  $$("#qdetail [data-i]").forEach(b => b.onclick = () => runAction(t, +b.dataset.i));
+  $$("#qdetail [data-d]").forEach(b => b.onclick = () => decide(t, b.dataset.d));
+  if ($("#torep")) $("#torep").onclick = () => openIncident(t.ticket_id);
+  $("#llm").onclick = () => openTracking(t.ticket_id);
+  $("#qdetail").scrollTop = 0;
+  renderCtx(t);
+}
+function storeGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+function storeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+function renderCtx(t) {
+  const A = t.affected;
+  const chips = (arr, n = 14) => arr.slice(0, n).map(x => `<span class="tag">${esc(x)}</span>`).join("") + (arr.length > n ? `<span class="tag">y ${arr.length - n} más</span>` : "");
+  $("#qctx").innerHTML = `
+    <section><h4>Afectados</h4>${A.users.length ? `<div class="small dim" style="margin:4px 0">Personas</div><div class="chips">${chips(A.users)}</div>` : ""}
+      ${A.hosts.length ? `<div class="small dim" style="margin:8px 0 4px">Equipos</div><div class="chips">${chips(A.hosts)}</div>` : ""}
+      ${A.customers.length ? `<div class="small dim" style="margin:8px 0 4px">Clientes</div><div class="chips">${chips(A.customers, 8)}</div>` : ""}
+      ${A.business_services.length ? `<div class="small dim" style="margin:8px 0 4px">Servicios de negocio</div><div class="chips">${chips(A.business_services)}</div>` : ""}
+      ${!A.users.length && !A.hosts.length && !A.customers.length ? `<span class="muted small">Sin entidades internas afectadas</span>` : ""}</section>
+    ${t.notify && t.notify.length ? `<section><h4>A quién avisar</h4>${t.notify.map(n => `<div class="bul">${esc(n)}</div>`).join("")}</section>` : ""}
+    <section><h4>Alertas del ticket</h4><div class="small muted" style="margin-bottom:4px">Abre una para ver cómo la investigó la IA, paso a paso.</div>
+      ${t.alerts.map(a => `<div class="arow" data-a="${a.alert_id}">${sv(a.severity)}<div><div style="font-weight:560">${esc(a.title)}</div><div class="muted small">${a.rule_id}, ${when(a.created_at)}</div></div><span class="muted small">${a.steps} pasos</span></div>`).join("")}
+      ${t.alerts_truncated ? `<div class="muted small">Se muestran las 300 primeras.</div>` : ""}</section>
+    ${t.enrichment.length ? `<section><h4>Inteligencia consultada</h4><table class="kv">${t.enrichment.slice(0, 16).map(e => `<tr><td class="mono">${esc(e.indicator)}</td><td class="small">${esc(e.result)}</td></tr>`).join("")}</table></section>` : ""}
+    ${t.mitre.length ? `<section><h4>Técnicas MITRE ATT&CK</h4><div class="chips">${t.mitre.map(m => `<span class="tag mono">${esc(m)}</span>`).join("")}</div></section>` : ""}`;
+  $$("#qctx [data-a]").forEach(r => r.onclick = () => openAlert(r.dataset.a));
+}
+async function runAction(t, i, approverOverride) {
+  const a = t.recommended_actions[i]; const approver = (approverOverride || ($("#appr") && $("#appr").value) || "").trim();
+  if (a.requires_approval && !approver) { toast(`Esta acción necesita la aprobación de ${a.approver || "N2"}. Escribe tu nombre en el campo de aprobación.`); if ($("#appr")) $("#appr").focus(); return; }
+  try { const r = await post(`/api/tickets/${t.ticket_id}/actions`, { index: i, approver }); toast(`${a.action.replace(/_/g, " ")} sobre ${a.target}: ${r.result}`); }
+  catch (e) { toast(e.message); }
+  if (S.view === "investigation") await openIncident(t.ticket_id, true); else { await openTicket(t.ticket_id); loadQueueSilently(); }
+}
+async function decide(t, d) {
+  const analyst = ($("#appr").value || "").trim(); if (!analyst) { toast("Escribe tu nombre para firmar la revisión."); $("#appr").focus(); return; }
+  let verdict = t.verdict, note = "";
+  if (d === "reject") { verdict = prompt("Veredicto correcto: true_positive, benign_true_positive, false_positive o needs_more_info", t.verdict); if (!verdict) return; note = prompt("¿Por qué?") || ""; }
+  await post(`/api/tickets/${t.ticket_id}/decision`, { decision: d, verdict, analyst, note }); toast(d === "confirm" ? "Veredicto confirmado" : "Veredicto corregido"); openTicket(t.ticket_id); loadQueueSilently();
+}
+
+// ------------------------------------------------------------------------------------------- traza de una alerta
+function closeSheet() { $("#sheet").classList.remove("open"); }
+function stepHTML(s) {
+  const r = s.tool === "análisis";
+  return `<div class="step ${r ? "r" : "q"}">${r ? `<div class="tool">razonamiento</div>` : `<div class="tool">${esc(s.tool)}<span class="args">${esc(Object.entries(s.args || {}).map(([k, v]) => `${k}=${v}`).join(" ").slice(0, 90))}</span></div>`}
+    <div class="sum">${esc(s.summary)}</div>${r ? "" : `<div class="meta">${s.n} resultado${s.n === 1 ? "" : "s"} en ${s.ms} ms${s.refs && s.refs.length ? ": " + s.refs.slice(0, 5).map(esc).join(", ") : ""}</div>`}</div>`;
+}
+async function openAlert(id) {
+  const r = await api("/api/alerts/" + id);
+  $("#sheeth").innerHTML = `<div><div class="d-top">${sv(r.severity)}<span class="sevword">${VERD[r.verdict]}</span><span class="mono muted">${r.alert_id}</span><span class="muted">${r.rule_id}, ${esc(r.runbook)}, ${r.triage_ms} ms</span></div><h2 class="d-title" style="font-size:19px;margin:8px 0 0">${esc(r.title)}</h2></div><button class="btn" id="shclose">Cerrar</button>`;
+  $("#shclose").onclick = closeSheet;
+  $("#sheetb").innerHTML = `<p class="summary" style="margin-bottom:18px">${esc(r.summary)}</p><h4>Cómo lo ha investigado</h4><div class="trace" id="strace"></div>
+    <section class="sec" style="margin-top:18px"><h4>Cálculo de la severidad</h4><div class="math">${mathSteps(r.severity_rationale)}</div></section>
+    <section class="sec"><h4>Hallazgos</h4>${r.findings.map(e => `<div class="ev ${e.kind}"><i></i><div><span class="mono">${esc(e.source)} ${esc(e.event_id)}</span>${esc(e.finding)}</div></div>`).join("") || `<span class="muted">Ninguno</span>`}</section>
+    ${r.raw_alert ? `<details class="sec"><summary class="small dim" style="cursor:pointer">Alerta original del SIEM</summary><pre class="mono" style="white-space:pre-wrap;margin-top:8px">${esc(JSON.stringify(r.raw_alert, null, 1))}</pre></details>` : ""}`;
+  $("#sheet").classList.add("open");
+  const box = $("#strace"); for (const s of r.trace) { box.insertAdjacentHTML("beforeend", stepHTML(s)); await sleep(45); }
+}
+
+// ------------------------------------------------------------------------------------------- investigación
+const LANES = [["Correo", ["email", "email_clicks"]], ["Identidad", ["idp_signins", "idp_audit", "vpn", "ad_events"]], ["Endpoint", ["edr_events"]], ["Red", ["firewall", "proxy", "dns"]], ["Cloud y CI", ["cloudtrail", "cicd_builds"]], ["Datos", ["dlp", "sql_audit"]], ["Tienda e IA", ["waf", "ecom_auth", "ecom_account", "ai_gateway"]]];
+async function loadIncidents() {
+  S.inc = await api("/api/incidents"); S.inc.sort((a, b) => a.first_seen < b.first_seen ? -1 : 1);
+  $("#ilist").innerHTML = S.inc.map(i => `<div class="irow ${S.isel === i.ticket_id ? "sel" : ""}" data-t="${i.ticket_id}">${sv(i.severity)}<div><div class="ttl">${esc(i.title.split(" ⟶ ").pop())}</div><div class="small muted" style="margin-top:4px">${esc(i.patient_zero)}<br>${i.n_alerts} alertas, ${i.stats.unalerted_events} eventos sin alerta</div></div></div>`).join("");
+  $$("#ilist .irow").forEach(r => r.onclick = () => openIncident(r.dataset.t));
+  const first = S.isel || (S.inc[0] && S.inc[0].ticket_id); if (first) await openIncident(first, true);
+}
+async function openIncident(tid, stay) {
+  S.isel = tid;
+  if (S.view !== "investigation") { await setView("investigation"); return; }
+  $$("#ilist .irow").forEach(r => r.classList.toggle("sel", r.dataset.t === tid));
+  const [r, t] = await Promise.all([api("/api/incidents/" + tid), api("/api/tickets/" + tid)]);
+  const evs = r.timeline;
+  // Escala de tiempo comprimida: los silencios de más de 3 h se recortan y se marcan, para que la cadena se lea entera
+  const times = [...new Set(evs.flatMap(e => [Date.parse(e.timestamp), e.until ? Date.parse(e.until) : null]).filter(x => x))].sort((x, y) => x - y);
+  const CAP = 3 * 3600e3; const posOf = new Map(); let acc = 0; const breaks = []; posOf.set(times[0], 0);
+  for (let k = 1; k < times.length; k++) { const gap = times[k] - times[k - 1]; const g = Math.min(gap, CAP); if (gap > CAP * 2) breaks.push({ at: acc + g / 2, gap }); acc += g; posOf.set(times[k], acc); }
+  const total = acc || 1; const pct = v => (posOf.get(v) / total * 100).toFixed(2) + "%";
+  const laneOf = src => LANES.findIndex(([, s]) => s.includes(src));
+  const used = LANES.map((l, i) => [l, i]).filter(([, i]) => evs.some(e => laneOf(e.source) === i));
+  let ticks = "", lastDay = "", lastPos = -99;
+  for (const x of times) { const dlab = fmtDay.format(new Date(x)); const p = posOf.get(x) / total * 100; if (dlab !== lastDay && p - lastPos > 7) { ticks += `<span style="left:${p.toFixed(2)}%">${dlab} ${fmtHour.format(new Date(x))}</span>`; lastDay = dlab; lastPos = p; } }
+  const gapTxt = ms => ms > 86400e3 ? `${Math.round(ms / 86400e3)} d` : `${Math.round(ms / 3600e3)} h`;
+  const brk = breaks.map(b => `<i class="brk" style="left:${(b.at / total * 100).toFixed(2)}%" title="${gapTxt(b.gap)} sin actividad"><span>${gapTxt(b.gap)}</span></i>`).join("");
+  const span = total;
+  const mark = (e, k) => { const a = Date.parse(e.timestamp), b = e.until ? Date.parse(e.until) : a; const w = (posOf.get(b) - posOf.get(a)) / total * 100;
+    return w > 0.6 ? `<i class="mk ser ${e.alerted ? "al" : "un"}" data-k="${k}" style="left:${pct(a)};width:${w.toFixed(2)}%" title="${esc(e.local + ": " + e.description)}"></i>`
+      : `<i class="mk ${e.alerted ? "al" : "un"}" data-k="${k}" style="left:${pct(a)}" title="${esc(e.local + ": " + e.description)}"></i>`; };
+  $("#imain").innerHTML = `
+    <div class="d-top">${sv(t.severity)}<span class="sevword">Severidad ${SEVW[t.severity].toLowerCase()}</span><span class="mono muted">${r.incident_id}</span><span class="muted">${when(t.first_seen)} a ${when(t.last_seen)}</span><button class="tag" id="toq">Abrir el ticket</button></div>
+    <h2 class="d-title">${esc(r.title)}</h2>
+    <div class="facts"><div><b>${r.alert_ids.length}</b><span>alertas agrupadas</span></div><div><b>${r.stats.timeline_events}</b><span>eventos en la cadena</span></div><div class="un"><b>${r.stats.unalerted_events}<i class="sv medium" style="width:14px;height:14px;margin-left:8px;vertical-align:2px"></i></b><span>sin ninguna alerta</span></div><div><span>Paciente cero</span><div style="font-weight:650;margin-top:3px">${esc(r.patient_zero)}</div></div></div>
+    <div class="lanes">${used.map(([[name], li]) => `<div class="lane"><span>${name}</span><div class="tr">${li === used[0][1] ? brk : ""}${evs.map((e, k) => laneOf(e.source) === li ? mark(e, k) : "").join("")}</div></div>`).join("")}</div>
+    <div class="lanes-axis"><span></span><div class="ticks">${ticks}</div></div>
+    <div class="legend"><span><i style="background:#000"></i>Visto por una alerta</span><span><i style="background:var(--dots)"></i>Encontrado por la investigación, sin alerta</span><span class="muted">El tiempo está comprimido: los silencios largos se recortan y se marcan con su duración. Haz clic en una marca para ir al evento.</span></div>
+    <section class="sec"><h4>Acceso inicial</h4><p class="summary">${esc(r.initial_access)}</p></section>
+    <section class="sec"><h4>La cadena, evento a evento (hora de Madrid)</h4><div class="tl">${evs.map((e, k) => `<div class="r ${e.alerted ? "al" : "un"}" id="ev-${k}"><span class="when">${esc(e.local)}</span><i></i><span>${esc(e.description)}<span class="mono">${esc(e.source)} ${esc(e.event_id)}${e.mitre ? " " + esc(e.mitre) : ""}</span></span></div>`).join("")}</div></section>`;
+  $("#toq").onclick = () => openTicketInQueue(tid);
+  $$("#imain .mk").forEach(m => m.onclick = () => { const row = $("#ev-" + m.dataset.k); row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("hot"); setTimeout(() => row.classList.remove("hot"), 1600); });
+  const plan = t.recommended_actions.map((a, i) => [a, i]).filter(([a]) => !["close", "tune_rule"].includes(a.action));
+  $("#iside").innerHTML = `
+    <section><h4>Causa raíz</h4><p class="small">${esc(r.root_cause)}</p></section>
+    <section><h4>Alcance</h4><table class="kv"><tr><td>Datos</td><td>${esc(r.scope.data)}</td></tr><tr><td>Negocio</td><td>${esc(r.scope.business_impact || "Sin servicio de negocio identificado")}</td></tr><tr><td>Personas</td><td>${esc(r.scope.users.join(", ") || "Ninguna")}</td></tr><tr><td>Equipos</td><td>${esc(r.scope.hosts.join(", ") || "Ninguno")}</td></tr>${r.scope.customers.length ? `<tr><td>Clientes</td><td>${r.scope.customers.length}</td></tr>` : ""}</table></section>
+    <section class="plan"><h4>Plan de contención</h4><div class="small muted" style="margin-bottom:6px">Cada acción indica quién la aprueba. Quien aprueba firma con su nombre.</div>
+      <input id="appr" placeholder="Nombre de quien aprueba" value="${esc(storeGet("approver"))}" style="width:100%;height:30px;border:1px solid var(--ink);border-radius:5px;padding:0 9px;margin-bottom:6px">
+      ${plan.map(([a, i]) => actRow(t, a, i)).join("")}</section>
+    <section><h4>A quién avisar</h4>${r.notifications.map(n => `<div class="bul">${esc(n)}</div>`).join("") || `<span class="muted small">A nadie más</span>`}</section>
+    <section><h4>Lo que ninguna regla detectó</h4>${r.detection_gaps.map(g => `<div class="bul">${esc(g)}</div>`).join("") || `<span class="muted small">Todo lo relevante tenía alerta</span>`}</section>
+    <section><h4>Erradicación y recuperación</h4>${r.eradication_and_recovery.map(g => `<div class="bul">${esc(g)}</div>`).join("")}</section>
+    ${r.related_incidents.length ? `<section><h4>Puede estar relacionado con</h4>${r.related_incidents.map(g => `<div class="bul">${esc(g)}</div>`).join("")}</section>` : ""}`;
+  $("#appr").oninput = e => storeSet("approver", e.target.value);
+  $$("#iside [data-i]").forEach(b => b.onclick = () => runAction(t, +b.dataset.i));
+  if (!stay) $("#imain").scrollTop = 0;
+}
+
+// ------------------------------------------------------------------------------------------- en directo
+const FEATURED = ["ALR-20261020-011910", "ALR-20261010-011795", "ALR-20261013-011901", "ALR-20261011-011877", "ALR-20261005-000400"];
+async function loadLive() {
+  if (!S.samples) {
+    const feat = await Promise.all(FEATURED.map(id => api("/api/alerts/" + id).then(r => r.raw_alert).catch(() => null)));
+    S.samples = [...feat.filter(Boolean), ...(await api("/api/sample-alerts?n=30"))];
+  }
+  $("#samples").innerHTML = `<div class="qfilters" style="border-top:1px solid var(--fog)"><h4 style="margin:0">Ejemplos para probar</h4><span class="qcount">Los cinco primeros son casos reales del dataset</span></div>` +
+    S.samples.map((a, i) => `<div class="srow" data-s="${i}">${sv(a.severity || "low")}<div><div style="font-weight:560">${esc(a.rule_name || a.rule_id)}</div><div class="muted small">${esc(a.alert_id)}, ${when(a.created_at)}</div></div></div>`).join("");
+  $$("#samples .srow").forEach(r => r.onclick = () => { $("#ta").value = JSON.stringify(S.samples[+r.dataset.s], null, 1); runLive(); });
+  $("#file").onchange = async e => { $("#ta").value = await e.target.files[0].text(); };
+  $("#go").onclick = runLive;
+}
+function parseAlerts(txt) {
+  txt = txt.trim();
+  if (txt.startsWith("[")) return JSON.parse(txt);
+  try { return [JSON.parse(txt)]; } catch (e) { return txt.split("\n").filter(l => l.trim()).map(l => JSON.parse(l)); }
+}
+async function runLive() {
+  if (S.liveBusy) return;
+  const txt = $("#ta").value.trim(); if (!txt) { toast("Pega una alerta o elige un ejemplo."); return; }
+  let list; try { list = parseAlerts(txt); } catch (e) { toast("El texto no es JSON válido: " + e.message); return; }
+  list = list.map(a => ({ ...a, alert_id: a.alert_id ? (String(a.alert_id).endsWith("-LIVE") ? a.alert_id : a.alert_id + "-LIVE") : undefined }));
+  S.liveBusy = true; $("#go").disabled = true;
+  $("#livetrace").innerHTML = ""; $("#liveverdict").innerHTML = ""; $("#scan").classList.add("on");
+  $("#livestate").innerHTML = `Investigando ${list.length > 1 ? list.length + " alertas" : `<span class="mono">${esc(list[0].alert_id || "alerta nueva")}</span>`}`;
+  try {
+    const t0 = performance.now(); const r = await post("/api/triage", list); const ms = Math.round(performance.now() - t0);
+    const a = r.assessments[0];
+    for (const s of a.trace) {
+      const holder = document.createElement("div"); holder.innerHTML = stepHTML(s); const el = holder.firstElementChild; $("#livetrace").append(el);
+      const sum = el.querySelector(".sum"), full = sum.textContent;
+      if (!SYNC && full.length < 260) { sum.textContent = ""; sum.classList.add("typing"); for (let k = 0; k <= full.length; k += 4) { sum.textContent = full.slice(0, k); await sleep(7); } sum.textContent = full; sum.classList.remove("typing"); }
+      el.scrollIntoView({ block: "nearest" }); if (!SYNC) await sleep(s.tool === "análisis" ? 360 : 150);
+    }
+    $("#livestate").innerHTML = `${list.length > 1 ? list.length + " alertas investigadas" : "Alerta investigada"} en ${ms} ms y agrupada${list.length > 1 ? "s" : ""} en ${r.tickets.length} ticket${r.tickets.length > 1 ? "s" : ""}. Arriba, la traza${list.length > 1 ? " de la primera" : ""}.`;
+    renderLiveVerdict(a, r);
+  } catch (e) { toast("No se pudo investigar: " + e.message); $("#livestate").textContent = "La investigación ha fallado. Revisa que el JSON tenga al menos rule_id."; }
+  $("#scan").classList.remove("on"); S.liveBusy = false; $("#go").disabled = false;
+}
+function renderLiveVerdict(a, r) {
+  $("#liveverdict").innerHTML = `<div class="vcard"><div class="d-top">${sv(a.severity)}<span class="sevword">Severidad ${SEVW[a.severity].toLowerCase()}</span></div>
+      <div class="vbig" style="margin:8px 0 2px">${VERD[a.verdict]}</div><div class="muted small">Confianza ${Math.round(a.confidence * 100)} %</div><div class="conf"><i data-w="${a.confidence * 100}"></i></div>
+      <p style="font-weight:650;margin-bottom:8px">${esc(a.title)}</p><div class="math">${mathSteps(a.severity_rationale)}</div>
+      <div class="esc">${a.escalation.escalate ? `<b>Sube a ${esc(a.escalation.to)}.</b> ${esc(a.escalation.reason)}` : `<b>No necesita a nadie.</b>`}</div></div>
+    ${a.injection && a.injection.length ? `<div class="inj reveal" style="margin-top:12px"><b>!</b><div>Ha encontrado texto que intenta manipular al sistema y no lo ha obedecido.</div></div>` : ""}
+    <section class="sec reveal" style="margin-top:16px"><h4>Propone</h4>${a.recommended_actions.map(x => `<div class="bul">${x.requires_approval ? "Con aprobación de " + esc(x.approver || "N2") + ": " : "La IA puede: "}<b>${esc(x.action.replace(/_/g, " "))}</b> ${esc(x.target)}</div>`).join("")}</section>
+    <section class="sec reveal"><h4>Tickets creados</h4>${r.tickets.map(t => `<div class="arow" data-lt="${t.ticket_id}">${sv(t.severity)}<div>${esc(t.title)}<div class="muted small">${t.n_alerts} alerta${t.n_alerts > 1 ? "s" : ""}${t.escalate ? ", sube al N2" : ""}</div></div><span class="muted small">Abrir</span></div>`).join("")}</section>
+    ${r.assessments.length > 1 ? `<section class="sec reveal"><h4>Todas las alertas</h4>${r.assessments.map(x => `<div class="arow" data-la="${x.alert_id}">${sv(x.severity)}<div>${esc(x.title)}<div class="muted small">${VERD[x.verdict]}</div></div><span class="muted small">Ver traza</span></div>`).join("")}</section>` : ""}`;
+  requestAnimationFrame(() => requestAnimationFrame(() => $$("#liveverdict .conf i").forEach(i => i.style.width = i.dataset.w + "%")));
+  $$("#liveverdict [data-lt]").forEach(x => x.onclick = () => openTicketInQueue(x.dataset.lt));
+  $$("#liveverdict [data-la]").forEach(x => x.onclick = () => openAlert(x.dataset.la));
+}
+
+// ------------------------------------------------------------------------------------------- registro
+async function loadLog() {
+  const rows = await api("/api/actions");
+  $("#log").innerHTML = rows.length ? `<table class="log"><thead><tr><th>Cuándo</th><th>Acción</th><th>Sobre</th><th>Aprobó</th><th>Token de aprobación</th><th>Resultado</th><th>Ticket</th></tr></thead><tbody>${rows.map(a => `<tr><td>${esc(new Date(a.timestamp).toLocaleString("es-ES"))}</td><td><b>${esc(a.action.replace(/_/g, " "))}</b></td><td class="mono">${esc(a.target)}</td><td>${esc(a.approver)}</td><td class="mono">${esc(a.approval_token || "No hace falta")}</td><td>${esc(a.result)}</td><td><button class="tag" data-t="${a.ticket_id}">${esc(a.ticket_id)}</button></td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">Todavía no se ha ejecutado nada. Las acciones se lanzan desde un ticket o desde el plan de contención de un incidente.</div>`;
+  $$("#log [data-t]").forEach(b => b.onclick = () => openTicketInQueue(b.dataset.t));
+}
+$("#exp").onclick = () => location.href = "/api/export/tickets.jsonl";
+
+
+// ------------------------------------------------------------------------------------------- Vigía (IA local con Ollama)
+function md(t) {
+  const lines = esc(t).split("\n"); let out = "", ul = false;
+  for (let l of lines) {
+    l = l.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    if (/^#{2,4}\s/.test(l)) { if (ul) { out += "</ul>"; ul = false; } out += `<h5>${l.replace(/^#+\s*/, "")}</h5>`; }
+    else if (/^\s*[-*]\s+/.test(l)) { if (!ul) { out += "<ul>"; ul = true; } out += `<li>${l.replace(/^\s*[-*]\s+/, "")}</li>`; }
+    else if (/^acuerdo:/i.test(l.trim())) { if (ul) { out += "</ul>"; ul = false; } const no = /acuerdo:\s*no/i.test(l); out += `<span class="agree ${no ? "no" : ""}">${no ? "Vigía discrepa del motor: revisión humana" : "Vigía coincide con el motor"}</span> <span class="small dim">${l.replace(/^acuerdo:\s*(sí|si|no)[,.:]?\s*/i, "")}</span>`; }
+    else if (l.trim()) { if (ul) { out += "</ul>"; ul = false; } out += `<p>${l}</p>`; }
+  }
+  return out + (ul ? "</ul>" : "");
+}
+async function streamText(url, opts, onText) {
+  const r = await fetch(url, opts);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail; } catch (e) { } throw new Error(m); }
+  const rd = r.body.getReader(), dec = new TextDecoder(); let txt = "";
+  for (;;) { const { done, value } = await rd.read(); if (done) break; txt += dec.decode(value, { stream: true }); onText(txt, r.headers.get("X-Cached")); }
+  return txt;
+}
+async function llmStatus() { if (!S.llm || Date.now() - S.llmAt > 15000) { S.llm = await api("/api/llm/status").catch(() => ({ available: false, reason: "Sin conexión con el servidor" })); S.llmAt = Date.now(); } return S.llm; }
+async function vigia(box, tid) {
+  const st = await llmStatus();
+  box.innerHTML = `<div class="wh"><h4>Vigía, la IA local</h4><span class="tag">${st.available ? esc(st.model) + " en Ollama" : "Ollama apagado"}</span></div>
+    <div class="vigout" id="vo-${tid}">${st.available ? `<button class="btn solid" data-an>Analizar el caso</button> <span class="small muted">Lee el caso completo y explica qué ha pasado, qué hacer y si está de acuerdo con el motor.</span>` : `<p class="small">${esc(st.reason)}</p>`}</div>
+    <div><div id="vm-${tid}"></div><div class="vigchat"><input placeholder="Pregunta a Vigía sobre este caso" ${st.available ? "" : "disabled"}><button class="btn" ${st.available ? "" : "disabled"}>Preguntar</button></div></div>`;
+  const out = $(`#vo-${tid}`, box), msgs = $(`#vm-${tid}`, box), inp = $(".vigchat input", box), hist = [];
+  const run = async (refresh) => { out.innerHTML = `<p class="cur"></p>`; try { const t = await streamText(`/api/llm/analyze/${tid}${refresh ? "?refresh=true" : ""}`, {}, (x, cached) => { out.innerHTML = md(x) + `<span class="cur"></span>`; out.scrollTop = out.scrollHeight; }); out.innerHTML = md(t) + `<p class="small muted" style="margin-top:8px"><button class="tag" data-re>Volver a analizar</button></p>`; $("[data-re]", out).onclick = () => run(true); } catch (e) { out.innerHTML = `<p class="small">${esc(e.message)}</p>`; } };
+  const an = $("[data-an]", box); if (an) an.onclick = () => run(false);
+  const ask = async () => { const q = inp.value.trim(); if (!q) return; inp.value = ""; msgs.insertAdjacentHTML("beforeend", `<div class="msg u">${esc(q)}</div><div class="msg a"><span class="cur"></span></div>`); const a = msgs.lastElementChild;
+    try { const t = await streamText(`/api/llm/chat/${tid}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ history: hist, question: q }) }, x => { a.innerHTML = md(x) + `<span class="cur"></span>`; msgs.scrollIntoView({ block: "end" }); }); a.innerHTML = md(t); hist.push({ role: "user", content: q }, { role: "assistant", content: t }); } catch (e) { a.textContent = e.message; } };
+  $(".vigchat button", box).onclick = ask; inp.onkeydown = e => { if (e.key === "Enter") ask(); };
+  return { run };
+}
+
+// ------------------------------------------------------------------------------------------- seguimiento
+const PH_SHORT = ["Recepción", "Comprensión", "Contexto", "Enriquecer", "Correlación", "Veredicto", "Decisión", "Contención", "Investigar", "Cierre"];
+async function loadTracking() {
+  const f = S.tf || "";
+  const d = await api("/api/workflow" + (f ? "?filter=" + f : "")); S.wf = d.items;
+  const all = S.wfCounts = f ? S.wfCounts || d.counts : d.counts;
+  const total = Object.values(all).reduce((a, b) => a + b, 0);
+  $("#trkf").innerHTML = [["", `Todos (${total})`], ["human", `Necesitan a una persona (${(all["Esperando aprobación"] || 0) + (all["Esperando a un analista"] || 0)})`], ["approval", `Esperan aprobación (${all["Esperando aprobación"] || 0})`], ["auto", `Siguen solos (${(all["En curso, automático"] || 0) + (all["Cerrado"] || 0)})`]]
+    .map(([k, l]) => `<button data-f="${k}" class="${f === k ? "on" : ""}">${l}</button>`).join("");
+  $$("#trkf button").forEach(b => b.onclick = () => { S.tf = b.dataset.f; loadTracking(); });
+  $("#trkhead").innerHTML = `<span>Caso y estado</span><div class="phn">${PH_SHORT.map(p => `<span>${p}</span>`).join("")}</div><span>Siguiente paso</span>`;
+  $("#trkboard").innerHTML = d.items.map(w => {
+    const doneN = w.phases.filter(p => p.status === "done" || p.status === "skipped").length;
+    const lastDone = w.phases.reduce((a, p, i) => (p.status === "done" || p.status === "skipped") ? i : a, 0);
+    return `<div class="trk-row ${S.tsel === w.ticket_id ? "sel" : ""}" data-t="${w.ticket_id}"><div>${sv(w.severity)} <span style="font-weight:560;font-size:13px">${esc(w.title.split(" ⟶ ").pop()).slice(0, 110)}</span>
+      <div class="muted small" style="margin-top:3px">${w.ticket_id} · ${KIND[w.kind]} · ${w.n_alerts} alerta${w.n_alerts > 1 ? "s" : ""}</div><span class="state ${w.needs_human ? "human" : ""}">${esc(w.state)}${w.needs_human ? " · " + esc(w.waiting_for) : ""}</span></div>
+      <div class="track"><i class="fill" style="width:0" data-w="${(lastDone / 9 * 90).toFixed(1)}%"></i>${w.phases.map(p => `<i class="node ${p.status}" title="${esc(p.name)}: ${{ done: "hecho", waiting: "espera a una persona", pending: "pendiente", skipped: "no aplica" }[p.status]}"></i>`).join("")}</div>
+      <div class="nxt">${esc(w.next_step)}</div></div>`; }).join("") || `<div class="empty">Ningún caso con este filtro.</div>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => $$("#trkboard .fill").forEach(x => x.style.width = x.dataset.w)));
+  $$("#trkboard .trk-row").forEach(r => r.onclick = () => openTracking(r.dataset.t));
+  if (S.tsel) openTracking(S.tsel, true);
+}
+async function openTracking(tid, stay) {
+  if (S.view !== "tracking") { S.tsel = tid; await setView("tracking"); return; }
+  S.tsel = tid; $$("#trkboard .trk-row").forEach(r => r.classList.toggle("sel", r.dataset.t === tid));
+  const [w, t] = await Promise.all([api("/api/workflow/" + tid), api("/api/tickets/" + tid)]);
+  const pane = $("#trkdetail");
+  pane.innerHTML = `<div class="steps">${w.phases.map((p, i) => `<div class="stp ${p.status}"><h5><i class="node ${p.status}" style="width:12px;height:12px;color:var(--ink)"></i>${i + 1}. ${esc(p.name)}</h5>
+      <div class="who">${esc(p.actor)} · ${{ done: "hecho", waiting: "espera a una persona", pending: "pendiente", skipped: "no aplica" }[p.status]}</div>
+      ${p.checks.map(c => { const ai = t.recommended_actions.findIndex(a => `${a.action.replace(/_/g, " ")} ${a.target}` === c.label);
+        return `<div class="chk ${c.status}"><i></i><div>${esc(c.label)}${c.count > 1 ? ` <span class="muted">×${c.count}</span>` : ""}<small>${esc(c.detail || "")}</small>${p.key === "contencion" && c.status !== "done" && ai >= 0 ? `<button class="btn" style="height:24px;margin-top:4px" data-i="${ai}">${t.recommended_actions[ai].requires_approval ? "Aprobar" : "Ejecutar"}</button>` : ""}</div></div>`; }).join("")}</div>`).join("")}</div>
+    <div class="vig" id="trkvig"></div>`;
+  pane.classList.add("open");
+  const cur = $("#trkdetail .stp.waiting") || $("#trkdetail .stp.pending"); if (cur) $("#trkdetail .steps").scrollLeft = Math.max(0, cur.offsetLeft - 40);
+  $$("#trkdetail [data-i]").forEach(b => b.onclick = async () => { const a = t.recommended_actions[+b.dataset.i]; let ap = storeGet("approver");
+    if (a.requires_approval && !ap) { ap = prompt(`Esta acción la aprueba ${a.approver || "N2"}. ¿Quién la aprueba?`) || ""; if (!ap) return; storeSet("approver", ap); }
+    const r = await post(`/api/tickets/${tid}/actions`, { index: +b.dataset.i, approver: ap }); toast(`${a.action.replace(/_/g, " ")}: ${r.result}`); S.wfCounts = null; await loadTracking(); });
+  vigia($("#trkvig"), tid);
+  const row = $(`#trkboard [data-t="${tid}"]`); if (row && !stay) row.scrollIntoView({ block: "nearest" });
+}
+
+// ------------------------------------------------------------------------------------------- simulador
+async function loadSimulator() {
+  const st = await llmStatus(); $("#vigst").textContent = st.available ? st.model + " en Ollama" : "Ollama apagado";
+  if (!S.scen) [S.scen, S.muts] = await Promise.all([api("/api/sim/scenarios"), api("/api/sim/mutations")]);
+  $$("#simtabs button").forEach(b => b.onclick = () => { $$("#simtabs button").forEach(x => x.classList.toggle("on", x === b)); simTab(b.dataset.t); });
+  simTab($("#simtabs .on").dataset.t);
+}
+async function simTab(t) {
+  const box = $("#simsrc");
+  if (t === "scen") {
+    box.innerHTML = `<div class="qfilters"><span class="qcount">Casos reales de la base de datos. Elige uno y mira cómo actúa la IA.</span></div>` +
+      [["ataque", "Ataques reales"], ["ruido", "Ruido habitual"]].map(([k, l]) => `<div class="qfilters"><h4 style="margin:0">${l}</h4></div>` + S.scen.filter(x => x.kind === k).map(x => `<div class="srow" data-sc="${x.id}">${sv(x.severity)}<div><div style="font-weight:560">${esc(x.title)}</div><div class="muted small">${x.n} alerta${x.n > 1 ? "s" : ""} en la base de datos</div></div></div>`).join("")).join("");
+    $$("#simsrc [data-sc]").forEach(r => r.onclick = () => { const sc = S.scen.find(x => x.id === r.dataset.sc); simSet(sc.alert_ids, sc.title); });
+  }
+  if (t === "search") {
+    const d = await api("/api/sim/search?n=1");
+    box.innerHTML = `<div class="qfilters"><select id="srule" style="height:30px;border:1px solid var(--ink);border-radius:5px"><option value="">Cualquier regla</option>${d.rules.map(r => `<option>${r}</option>`).join("")}</select>
+      <input id="sq" placeholder="Texto: usuario, equipo, IP, dominio…" style="height:30px;border:1px solid var(--ink);border-radius:5px;padding:0 8px"><div style="display:flex;gap:6px"><button class="btn solid" id="sgo">Buscar</button><button class="btn" id="sadd">Simular las marcadas</button></div></div><div id="sres"></div>`;
+    $("#sgo").onclick = async () => { const r = await api(`/api/sim/search?n=60&rule=${encodeURIComponent($("#srule").value)}&q=${encodeURIComponent($("#sq").value)}`);
+      $("#sres").innerHTML = r.items.map(a => `<label class="srow" style="grid-template-columns:18px 14px 1fr"><input type="checkbox" value="${a.alert_id}">${sv(a.severity || "low")}<div><div style="font-weight:560">${esc(a.rule_name)}</div><div class="muted small">${a.alert_id}, ${when(a.created_at)}</div></div></label>`).join("") || `<div class="empty">Sin resultados.</div>`; };
+    $("#sadd").onclick = () => { const ids = $$("#sres input:checked").map(i => i.value); if (!ids.length) return toast("Marca al menos una alerta."); simSet(ids, ids.length + " alertas elegidas"); };
+  }
+  if (t === "val") {
+    box.innerHTML = `<div class="qfilters"><h4 style="margin:0">Validar a la IA</h4><p class="small dim">Compara lo que decide la IA con lo que decidió el equipo al revisar a mano cada caso, más lo que vayáis etiquetando desde el simulador.</p>
+      <button class="btn solid" id="v1">Validar contra lo revisado</button><button class="btn" id="v2">Añadir 500 alertas al azar (mide la automatización)</button></div>`;
+    $("#v1").onclick = () => simValidate(0); $("#v2").onclick = () => simValidate(500);
+  }
+}
+const MUT_SHORT = { origen_tor: "Origen desde Tor", sin_cambio: "Sin cambio aprobado", bloqueado: "Lo bloqueó el control", inyeccion: "Texto que manipula a la IA", sin_eventos: "Sin evidencias" };
+function simSet(ids, title, mut) {
+  S.simIds = ids; S.simTitle = title; S.simMut = mut || "";
+  $("#simbar").innerHTML = `<b style="margin-right:6px">${esc(title)}</b><span class="muted small" style="margin-right:auto">${ids.length} alerta${ids.length > 1 ? "s" : ""}</span><span class="small dim">¿Y si…?</span>` +
+    Object.entries(S.muts).map(([k, l]) => `<button class="chip ${S.simMut === k ? "on" : ""}" data-m="${k}" title="${esc(l)}">${esc(MUT_SHORT[k] || l)}</button>`).join("") + `<button class="btn solid" id="simgo">Simular</button>`;
+  $$("#simbar .chip").forEach(c => c.onclick = () => { S.simMut = S.simMut === c.dataset.m ? "" : c.dataset.m; $$("#simbar .chip").forEach(x => x.classList.toggle("on", x.dataset.m === S.simMut)); });
+  $("#simgo").onclick = simRun; simRun();
+}
+async function simRun() {
+  $("#simmain").innerHTML = `<div class="livehead" style="border:0;padding:0 0 12px"><span class="dim">Simulando…</span><div class="scan on"></div></div>`;
+  const ids = S.simIds.slice(0, S.simIds.length > 1 ? 40 : 1);
+  const base = S.simMut ? await post("/api/sim/run", { alert_ids: ids }) : null;
+  const r = await post("/api/sim/run", { alert_ids: ids, mutation: S.simMut || undefined });
+  if (r.results.length === 1) return simOne(r.results[0], base && base.results[0]);
+  simMany(r, base);
+}
+function cmpBlock(c) {
+  if (!c) return `<p class="small dim">Este caso no tiene decisión de referencia. Si eres analista, deja la tuya abajo para validar a la IA.</p>`;
+  const e = c.expected;
+  return `<div class="cmpgrid"><div><div class="k">Veredicto</div><div class="v">${c.verdict_ok ? "Coincide" : "Distinto"}</div><div class="small dim">Analista: ${VERD[e.verdict] || e.verdict}</div></div>
+    <div><div class="k">Severidad</div><div class="v">${"severity_ok" in c ? (c.severity_ok ? "Coincide" : `A ${Math.abs(c.severity_delta)} nivel${Math.abs(c.severity_delta) > 1 ? "es" : ""}`) : "—"}</div><div class="small dim">${e.severity ? "Analista: " + SEVW[e.severity] : "Sin referencia"}</div></div>
+    <div><div class="k">Escalado</div><div class="v">${"escalate_ok" in c ? (c.escalate_ok ? "Coincide" : "Distinto") : "—"}</div><div class="small dim">${"escalate" in e ? "Analista: " + (e.escalate ? "escalar" : "no escalar") : ""}</div></div></div><p class="small muted">Referencia: ${esc(e.source)}</p>`;
+}
+function simOne(x, base) {
+  const ex = x.explain, pr = ex.prioridad;
+  const diff = base ? (() => { const rows = [["Veredicto", VERD[base.verdict], VERD[x.verdict]], ["Severidad", SEVW[base.severity], SEVW[x.severity]], ["Escalado", base.escalate ? "Sí" : "No", x.escalate ? "Sí" : "No"], ["Conclusión", base.title, x.title]];
+    return `<h4>Original frente a la variación «${esc(S.muts[S.simMut])}»</h4><div class="diff"><div class="h"></div><div class="h">Original</div><div class="h">Con la variación</div>${rows.map(([k, a, b]) => `<div>${k}</div><div>${esc(a)}</div><div class="${a !== b ? "chg" : ""}">${esc(b)}</div>`).join("")}</div>`; })() : "";
+  $("#simmain").innerHTML = `${diff}
+    <div class="d-top">${sv(x.severity)}<span class="sevword">Severidad ${SEVW[x.severity].toLowerCase()}</span><span class="mono muted">${x.alert_id}</span><span class="muted">${x.rule_id}, ${x.triage_ms} ms</span>${pr.atencion_inmediata ? `<span class="tag ink">Atención inmediata</span>` : ""}</div>
+    <h2 class="d-title">${esc(x.title)}</h2>
+    <div class="decide" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="ai"><h4>Clasificación</h4><div class="vbig">${VERD[x.verdict]}</div><div class="muted small">Confianza ${Math.round(x.confidence * 100)} %</div><div class="conf"><i data-w="${x.confidence * 100}"></i></div><div class="chips">${ex.factores.map(f => `<span class="tag">${esc(f.factor)}${f.valor ? ": " + esc(String(f.valor)).slice(0, 40) : ""}</span>`).join("")}</div></div>
+      <div class="ai" style="border-left:1px solid var(--fog)"><h4>Priorización</h4><div class="math">${mathSteps(pr.calculo)}</div><div class="small">SLA de triaje: <b>${esc(pr.sla_triaje || "—")}</b></div><div class="esc">${pr.escalado.escalate ? `<b>Sube a ${esc(pr.escalado.to)}.</b> ${esc(pr.escalado.reason)}` : `<b>No necesita a nadie.</b>`}</div></div>
+      <div class="hu"><h4>Comparación con el analista</h4>${cmpBlock(x.comparison).replaceAll('class="small dim"', 'class="small" style="color:#bdbdbd"')}
+        <div class="small" style="color:#bdbdbd;margin-top:6px">Lo que decidiría yo:</div>
+        <div class="lab"><select id="lv">${Object.entries(VERD).map(([k, l]) => `<option value="${k}" ${k === x.verdict ? "selected" : ""}>${l}</option>`).join("")}</select><select id="ls">${Object.entries(SEVW).map(([k, l]) => `<option value="${k}" ${k === x.severity ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="le" ${x.escalate ? "checked" : ""}> Escalar</label><input id="ln" placeholder="Tu nombre" value="${esc(storeGet("approver"))}"></div>
+        <button class="btn solid" id="lsave" style="margin-top:8px">Guardar mi decisión</button></div>
+    </div>
+    <section class="sec"><h4>Criterios que ha aplicado</h4>${ex.criterios.map(c => `<div class="bul">${esc(c)}</div>`).join("") || `<span class="muted small">—</span>`}</section>
+    <section class="sec"><h4>Indicadores que pesan</h4>${ex.indicadores.maliciosos.map(e => `<div class="ev malicious"><i></i><div><span class="mono">${esc(e.source)} ${esc(e.event_id)}</span>${esc(e.finding)}</div></div>`).join("")}${ex.indicadores.contexto.slice(0, 8).map(e => `<div class="ev"><i></i><div><span class="mono">${esc(e.source)} ${esc(e.event_id)}</span>${esc(e.finding)}</div></div>`).join("")}</section>
+    ${ex.indicadores.inteligencia.length ? `<section class="sec"><h4>Inteligencia consultada</h4><table class="kv">${ex.indicadores.inteligencia.map(e => `<tr><td class="mono">${esc(e.indicator)}</td><td class="small">${esc(e.result)}</td></tr>`).join("")}</table></section>` : ""}
+    <section class="sec"><h4>Qué recomienda hacer</h4>${ex.recomendaciones.map(a => `<div class="bul">${a.requires_approval ? `Con aprobación de ${esc(a.approver || "N2")}: ` : "La IA puede: "}<b>${esc(a.action.replace(/_/g, " "))}</b> ${esc(a.target)}<span class="small dim">. ${esc(a.justification || "")}</span></div>`).join("") || `<span class="muted small">Cerrar con su argumento.</span>`}</section>
+    <section class="sec"><h4>Cómo lo ha investigado</h4><div class="trace">${x.trace.map(stepHTML).join("")}</div></section>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => $$("#simmain .conf i").forEach(i => i.style.width = i.dataset.w + "%")));
+  $("#lsave").onclick = async () => { const n = $("#ln").value.trim(); if (!n) return toast("Escribe tu nombre para firmar la decisión."); storeSet("approver", n);
+    await post("/api/sim/labels", { alert_id: x.alert_id.split("-SIM")[0].replace("-LIVE", ""), verdict: $("#lv").value, severity: $("#ls").value, escalate: $("#le").checked, analyst: n }); toast("Decisión guardada: entra en la validación"); };
+  simAI(x);
+}
+async function simAI(x) {
+  const st = await llmStatus(), box = $("#simai");
+  if (!st.available) { box.innerHTML = `<p class="small">${esc(st.reason)}</p>`; return; }
+  box.innerHTML = `<div class="vigout"><p class="cur"></p></div>`; const out = $(".vigout", box);
+  try { const t = await streamText("/api/llm/sim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ item: { ...x, trace: undefined, mutation: S.simMut ? S.muts[S.simMut] : "" } }) }, y => { out.innerHTML = md(y) + `<span class="cur"></span>`; }); out.innerHTML = md(t); }
+  catch (e) { out.innerHTML = `<p class="small">${esc(e.message)}</p>`; }
+}
+function metricTiles(m) {
+  return `<div class="mtiles"><div><b>${String(m.pct_automatizado).replace(".", ",")} %</b><span>resuelto sin humano (${m.resueltas_sin_humano} de ${m.alertas})</span></div><div><b>${String(m.horas_n1_ahorradas).replace(".", ",")} h</b><span>de N1 ahorradas (supuesto: ${m.min_por_alerta_supuesto} min por alerta)</span></div>
+    <div><b>${m.acierto_veredicto != null ? String(m.acierto_veredicto).replace(".", ",") + " %" : "—"}</b><span>acierto de veredicto (${m.con_etiqueta} con referencia)</span></div><div><b>${m.acierto_escalado != null ? String(m.acierto_escalado).replace(".", ",") + " %" : "—"}</b><span>acierto al decidir si escalar</span></div></div>`;
+}
+function simMany(r, base) {
+  const m = r.metrics;
+  $("#simmain").innerHTML = `${metricTiles(m)}${base ? `<p class="small dim" style="margin-bottom:12px">Variación aplicada a todas: «${esc(S.muts[S.simMut])}». Antes, ${base.results.filter(x => x.escalate).length} escaladas; ahora, ${r.results.filter(x => x.escalate).length}.</p>` : ""}
+    <section class="sec"><h4>Tickets en los que las agruparía</h4>${r.tickets.map(t => `<div class="bul">${sv(t.severity)} <b>${esc(t.title)}</b> <span class="small dim">${t.alert_ids.length} alerta${t.alert_ids.length > 1 ? "s" : ""}${t.escalate ? ", sube al N2" : ""}</span></div>`).join("")}</section>
+    <section class="sec"><h4>Alerta a alerta</h4><table class="log"><thead><tr><th>Alerta</th><th>Veredicto</th><th>Severidad</th><th>Escala</th><th>Analista</th><th>Conclusión</th></tr></thead><tbody>${r.results.map((x, i) => `<tr style="cursor:pointer" data-k="${i}"><td class="mono">${esc(x.alert_id)}</td><td>${VERD[x.verdict]}</td><td>${sv(x.severity)} ${SEVW[x.severity]}</td><td>${x.escalate ? "Sí" : "No"}</td><td>${x.comparison ? (x.comparison.agree ? "Coincide" : "<b>Distinto</b>") : "—"}</td><td>${esc(x.title)}</td></tr>`).join("")}</tbody></table></section>`;
+  $$("#simmain [data-k]").forEach(tr => tr.onclick = () => simOne(r.results[+tr.dataset.k], base && base.results[+tr.dataset.k]));
+}
+async function simValidate(sample) {
+  $("#simbar").innerHTML = `<b>Validación contra decisiones de analista</b>`;
+  $("#simmain").innerHTML = `<div class="livehead" style="border:0;padding:0 0 12px"><span class="dim">Pasando cada caso por la IA…</span><div class="scan on"></div></div>`;
+  const r = await post("/api/sim/validate", { sample }); const m = r.metrics;
+  const vals = ["true_positive", "benign_true_positive", "false_positive", "needs_more_info"]; const cm = {}; (m.confusion || []).forEach(c => cm[c.esperado + "|" + c.ia] = c.n);
+  $("#simmain").innerHTML = `${metricTiles(m)}
+    <div class="split" style="display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:start">
+      <section class="sec"><h4>Matriz de confusión del veredicto</h4><table class="conf-m"><tr><th>Analista \\ IA</th>${vals.map(v => `<th>${VERD[v]}</th>`).join("")}</tr>${vals.map(e => `<tr><th>${VERD[e]}</th>${vals.map(v => `<td class="${e === v && cm[e + "|" + v] ? "hit" : ""}">${cm[e + "|" + v] || ""}</td>`).join("")}</tr>`).join("")}</table>
+        <p class="small dim" style="margin-top:8px">Severidad exacta: ${m.acierto_severidad ?? "—"} %. A un nivel o menos: ${m.severidad_a_un_nivel ?? "—"} %.</p></section>
+      <section class="sec"><h4>Discrepancias</h4>${(m.discrepancias || []).map(d => `<div class="bul"><span class="mono">${esc(d.alert_id)}</span>: analista ${esc(VERD[d.esperado.verdict] || d.esperado.verdict)}${d.esperado.severity ? " " + SEVW[d.esperado.severity] : ""}, IA ${VERD[d.ia.verdict]} ${SEVW[d.ia.severity]}</div>`).join("") || `<p class="small">Ninguna. La IA coincide con el analista en todos los casos con referencia.</p>`}
+        <p class="small dim" style="margin-top:10px">Honestidad: las referencias las ha revisado el mismo equipo que ha construido la IA. Para una validación independiente, que otro analista etiquete casos desde el simulador.</p></section></div>
+    <section class="sec"><h4>Casos</h4><table class="log"><thead><tr><th>Alerta</th><th>IA</th><th>Analista</th><th></th></tr></thead><tbody>${r.results.filter(x => x.comparison).map(x => `<tr><td class="mono">${esc(x.alert_id)}</td><td>${VERD[x.verdict]}, ${SEVW[x.severity]}${x.escalate ? ", escala" : ""}</td><td>${VERD[x.comparison.expected.verdict]}${x.comparison.expected.severity ? ", " + SEVW[x.comparison.expected.severity] : ""}${x.comparison.expected.escalate ? ", escala" : ""}</td><td>${x.comparison.agree ? "Coincide" : "<b>Distinto</b>"}</td></tr>`).join("")}</tbody></table></section>`;
+}
+
+// ------------------------------------------------------------------------------------------- modo demo
+const Demo = { on: false, i: -1, steps: [], cfg: null, t0: 0, st0: 0, paused: false, notes: true, timer: null, gen: 0 };
+async function ticketOf(aid) { return (await api("/api/alerts/" + aid)).ticket_id; }
+function hl(sel) { $$(".hl").forEach(e => e.classList.remove("hl")); if (!sel) return; setTimeout(() => { const e = $(sel); if (e) { e.classList.add("hl"); e.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 450); }
+async function demoDo(d, gen) {
+  closeSheet(); $("#slide").classList.remove("open"); hl(null);
+  if (d.type === "overview") { if (S.view !== "overview") await setView("overview"); if (d.phase === "scatter") Funnel.scatter(); else Funnel.collapse(); }
+  if (d.type === "view") await setView(d.view);
+  if (d.type === "ticket_of") await openTicketInQueue(await ticketOf(d.alert));
+  if (d.type === "report_of") await openIncident(await ticketOf(d.alert));
+  if (d.type === "alert") await openAlert(d.alert);
+  if (d.type === "tracking") await openTracking(await ticketOf(d.alert));
+  if (d.type === "simulate") { await setView("simulator"); simSet([d.alert], d.title || "Simulación", d.mutation); }
+  if (d.type === "live") { await setView("live"); const a = (await api("/api/alerts/" + d.alert)).raw_alert; $("#ta").value = JSON.stringify(a, null, 1); await sleep(700); if (gen === Demo.gen) runLive(); }
+  if (d.type === "approve") {
+    const tid = await ticketOf(d.alert); await openTicketInQueue(tid);
+    const t = await api("/api/tickets/" + tid); const i = t.recommended_actions.findIndex(a => a.action === d.action && !(t.executed_actions || []).some(x => x.action === a.action && x.target === a.target));
+    if (i < 0) return;
+    const row = $(`#qdetail .pend [data-row="${i}"]`); if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("hl"); }
+    const inp = $("#appr"); inp.value = ""; for (const ch of d.approver) { if (gen !== Demo.gen) return; inp.value += ch; await sleep(65); }
+    await sleep(900); if (gen !== Demo.gen) return; await runAction(t, i, d.approver);
+    const row2 = $(`#qdetail .pend [data-row="${i}"]`); if (row2) { row2.classList.add("hl"); row2.scrollIntoView({ block: "center" }); }
+  }
+  if (d.type === "slide") { $("#slide").innerHTML = d.html; $("#slide").classList.add("open"); }
+  if (d.highlight) hl(d.highlight);
+}
+function demoRender() {
+  const s = Demo.steps[Demo.i]; if (!s) return; const el = (Date.now() - Demo.t0) / 1000, tot = Demo.cfg.total_seconds;
+  const mmss = x => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  $("#demobar").innerHTML = `<div class="dsteps">${Demo.steps.map((x, j) => `<i class="${j < Demo.i ? "done" : j === Demo.i ? "on" : ""}"></i>`).join("")}</div>
+    <div class="dtitle"><b>${esc(s.title)}</b><span>${mmss(el)} de ${mmss(tot)}${Demo.paused ? ", en pausa" : ""}</span></div>
+    ${Demo.notes ? `<div class="dsay">${esc(s.say)}</div>` : ""}<div class="dprog"><i style="width:${Math.min(100, 100 * (Date.now() - Demo.st0) / 1000 / s.seconds)}%"></i></div>`;
+}
+function demoGo(i) { Demo.i = Math.max(0, Math.min(Demo.steps.length - 1, i)); Demo.st0 = Date.now(); Demo.gen++; demoRender(); demoDo(Demo.steps[Demo.i].do, Demo.gen); }
+function demoTick() { if (Demo.paused || !Demo.on) return; const s = Demo.steps[Demo.i]; if ((Date.now() - Demo.st0) / 1000 >= s.seconds) { if (Demo.i < Demo.steps.length - 1) demoGo(Demo.i + 1); else Demo.paused = true; } demoRender(); }
+async function demoStart() {
+  Demo.cfg = await (await fetch("demo.json", { cache: "no-store" })).json(); Demo.steps = Demo.cfg.steps;
+  await post("/api/demo/reset").catch(() => { });
+  Demo.on = true; document.body.classList.add("demo"); Demo.t0 = Date.now(); Demo.paused = false; $("#demobtn").textContent = "Salir de la demo";
+  demoGo(0); clearInterval(Demo.timer); Demo.timer = setInterval(demoTick, 250);
+}
+function demoStop() { Demo.on = false; Demo.gen++; clearInterval(Demo.timer); document.body.classList.remove("demo"); $("#slide").classList.remove("open"); hl(null); $("#demobtn").textContent = "Modo demo"; }
+$("#demobtn").onclick = () => Demo.on ? demoStop() : demoStart();
+document.addEventListener("keydown", e => {
+  if (["INPUT", "TEXTAREA"].includes(e.target.tagName)) return;
+  if (e.key === "Escape") { if (Demo.on) demoStop(); else closeSheet(); return; }
+  if (e.key === "d" && !Demo.on) return demoStart();
+  if (!Demo.on) return;
+  if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); demoGo(Demo.i + 1); }
+  if (e.key === "ArrowLeft") demoGo(Demo.i - 1);
+  if (e.key === "p") { Demo.paused = !Demo.paused; if (!Demo.paused) Demo.st0 = Date.now(); demoRender(); }
+  if (e.key === "n") { Demo.notes = !Demo.notes; demoRender(); }
+});
+
+// ------------------------------------------------------------------------------------------- arranque
+(async () => {
+  await loadStatus();
+  const v = QS.get("v") || (QS.get("t") ? "queue" : QS.get("r") ? "investigation" : "overview");
+  if (QS.get("t")) S.sel = QS.get("t"); if (QS.get("r")) S.isel = QS.get("r");
+  await setView(v);
+  if (QS.get("t")) await openTicket(QS.get("t"));
+  if (QS.get("a")) await openAlert(QS.get("a"));
+  if (QS.get("trk")) await openTracking(QS.get("trk"));
+  if (QS.has("val")) { await setView("simulator"); await simValidate(+QS.get("val") || 0); }
+  if (QS.get("sim")) { await setView("simulator"); simSet(QS.get("sim").split(","), "Simulación", QS.get("mut")); }
+  if (QS.get("live")) { await setView("live"); const al = (await api("/api/alerts/" + QS.get("live"))).raw_alert; $("#ta").value = JSON.stringify(al, null, 1); await runLive(); }
+  if (QS.has("demo")) demoStart();
+})();

@@ -1,0 +1,209 @@
+{
+ "_descripcion": "Veredictos esperados revisados a mano por el equipo (verdad de referencia para validar a la IA). Los analistas pueden añadir más desde el simulador (out/analyst_labels.jsonl).",
+ "labels": {
+  "ALR-20261009-011790": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261009-011791": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261010-011795": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261010-011797": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261010-011798": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261018-011895": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261018-011896": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261007-011785": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261007-011787": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261007-011788": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261008-011789": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261020-011910": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261020-011911": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261020-011914": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261013-011901": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261015-011819": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261015-011820": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261016-011821": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261014-011817": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261015-011818": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261020-011897": {
+   "verdict": "true_positive",
+   "severity": "critical",
+   "escalate": true
+  },
+  "ALR-20261012-011829": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261011-011877": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261011-011883": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261013-011815": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261013-011816": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261011-011799": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261011-011803": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261010-011827": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261010-011828": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261008-011823": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261006-011825": {
+   "verdict": "true_positive",
+   "escalate": true
+  },
+  "ALR-20261011-011873": {
+   "verdict": "benign_true_positive",
+   "severity": "informational",
+   "escalate": false
+  },
+  "ALR-20261013-011869": {
+   "verdict": "benign_true_positive",
+   "severity": "informational",
+   "escalate": false
+  },
+  "ALR-20261023-011915": {
+   "verdict": "benign_true_positive",
+   "escalate": false
+  },
+  "ALR-20261024-011916": {
+   "verdict": "benign_true_positive",
+   "severity": "informational",
+   "escalate": false
+  },
+  "ALR-20261017-011876": {
+   "verdict": "benign_true_positive",
+   "escalate": false
+  },
+  "ALR-20261009-002231": {
+   "verdict": "benign_true_positive",
+   "escalate": false
+  },
+  "ALR-20261007-011874": {
+   "verdict": "benign_true_positive",
+   "severity": "informational",
+   "escalate": false
+  },
+  "ALR-20261016-011922": {
+   "verdict": "benign_true_positive",
+   "escalate": false
+  },
+  "ALR-20261007-011850": {
+   "verdict": "benign_true_positive",
+   "escalate": false
+  },
+  "ALR-20261012-003200": {
+   "verdict": "false_positive",
+   "severity": "informational",
+   "escalate": false
+  },
+  "ALR-20261005-000301": {
+   "verdict": "benign_true_positive",
+   "severity": "informational",
+   "escalate": false
+  },
+  "ALR-20261005-000099": {
+   "verdict": "false_positive",
+   "severity": "informational",
+   "escalate": false
+  },
+  "ALR-20261005-000059": {
+   "verdict": "false_positive",
+   "severity": "informational",
+   "escalate": false
+  },
+  "ALR-20261005-000400": {
+   "verdict": "false_positive",
+   "severity": "informational",
+   "escalate": false
+  }
+ }
+}

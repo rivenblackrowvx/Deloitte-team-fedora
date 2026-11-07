@@ -1,0 +1,266 @@
+{
+ "headline": {
+  "alertas": 11061,
+  "tickets": 68,
+  "incidentes": 14,
+  "lotes_de_ruido": 51,
+  "tickets_individuales": 3,
+  "tickets_escalados": 12,
+  "informes_de_incidente": 12,
+  "alertas_cerradas_sin_humano": 6471,
+  "alertas_en_tickets_escalados": 83,
+  "pct_alertas_sin_intervencion": 99.2,
+  "alertas_needs_more_info": 0,
+  "segundos_triaje": 83.3,
+  "segundos_total": 83.6
+ },
+ "verdicts": {
+  "true_positive": 4590,
+  "benign_true_positive": 1831,
+  "false_positive": 4640
+ },
+ "alert_severity": {
+  "informational": 9854,
+  "low": 1124,
+  "critical": 44,
+  "medium": 16,
+  "high": 23
+ },
+ "ticket_severity": {
+  "critical": 11,
+  "high": 1,
+  "medium": 4,
+  "low": 6,
+  "informational": 46
+ },
+ "by_rule": {
+  "UC-AI-001": {
+   "false_positive": 413,
+   "true_positive": 2
+  },
+  "UC-AI-002": {
+   "true_positive": 1
+  },
+  "UC-CLD-001": {
+   "true_positive": 1
+  },
+  "UC-CLD-002": {
+   "true_positive": 1
+  },
+  "UC-CLD-003": {
+   "benign_true_positive": 50
+  },
+  "UC-CLD-004": {
+   "true_positive": 1
+  },
+  "UC-DEV-001": {
+   "false_positive": 10,
+   "true_positive": 1
+  },
+  "UC-DLP-001": {
+   "false_positive": 58,
+   "true_positive": 1
+  },
+  "UC-DLP-002": {
+   "benign_true_positive": 2,
+   "true_positive": 1
+  },
+  "UC-EDR-001": {
+   "false_positive": 531,
+   "true_positive": 1
+  },
+  "UC-EDR-002": {
+   "benign_true_positive": 1349
+  },
+  "UC-EDR-003": {
+   "true_positive": 347,
+   "benign_true_positive": 64
+  },
+  "UC-EDR-004": {
+   "true_positive": 1
+  },
+  "UC-EDR-005": {
+   "true_positive": 1
+  },
+  "UC-EDR-006": {
+   "true_positive": 1
+  },
+  "UC-EDR-007": {
+   "true_positive": 1
+  },
+  "UC-EDR-008": {
+   "true_positive": 1
+  },
+  "UC-EDR-011": {
+   "true_positive": 1,
+   "benign_true_positive": 6
+  },
+  "UC-EDR-012": {
+   "true_positive": 3
+  },
+  "UC-EML-001": {
+   "false_positive": 1345,
+   "true_positive": 649,
+   "benign_true_positive": 301
+  },
+  "UC-EML-002": {
+   "true_positive": 1
+  },
+  "UC-EML-003": {
+   "true_positive": 4
+  },
+  "UC-EML-004": {
+   "true_positive": 1
+  },
+  "UC-IDP-001": {
+   "false_positive": 899,
+   "true_positive": 1,
+   "benign_true_positive": 1
+  },
+  "UC-IDP-002": {
+   "true_positive": 62
+  },
+  "UC-IDP-003": {
+   "true_positive": 1
+  },
+  "UC-IDP-004": {
+   "true_positive": 2
+  },
+  "UC-IDP-005": {
+   "true_positive": 1
+  },
+  "UC-IDP-006": {
+   "true_positive": 2
+  },
+  "UC-IDP-008": {
+   "true_positive": 1,
+   "benign_true_positive": 1
+  },
+  "UC-NET-001": {
+   "false_positive": 744,
+   "true_positive": 2
+  },
+  "UC-NET-002": {
+   "true_positive": 2
+  },
+  "UC-NET-003": {
+   "benign_true_positive": 19,
+   "true_positive": 1
+  },
+  "UC-NET-004": {
+   "true_positive": 1,
+   "benign_true_positive": 4
+  },
+  "UC-NET-005": {
+   "false_positive": 561
+  },
+  "UC-NET-006": {
+   "false_positive": 79,
+   "true_positive": 12
+  },
+  "UC-OT-001": {
+   "benign_true_positive": 10
+  },
+  "UC-VPN-001": {
+   "benign_true_positive": 4,
+   "true_positive": 6
+  },
+  "UC-WEB-001": {
+   "true_positive": 3386,
+   "benign_true_positive": 20
+  },
+  "UC-WEB-002": {
+   "true_positive": 77
+  },
+  "UC-WEB-003": {
+   "true_positive": 12
+  }
+ },
+ "escalated": [
+  {
+   "ticket_id": "TKT-INC-0001",
+   "severity": "critical",
+   "title": "JENKINS-DEV01 se comunica con Pool de minería XMR (141.94.96.144) ⟶ JENKINS-DEV01 comprometido vía CVE-2024-23897: minero de Monero con persistencia",
+   "alerts": 2,
+   "to": "N2 de guardia por teléfono, Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0002",
+   "severity": "critical",
+   "title": "Acceso correcto de laura.ferrer2 desde hosting (NL) ⟶ Robo de sesión (AiTM) de laura.ferrer2: el atacante reutiliza su token desde 203.0.113.45",
+   "alerts": 5,
+   "to": "N2 de guardia por teléfono, Tesorería (retener el pago), Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0003",
+   "severity": "critical",
+   "title": "Prompt injection contra Vela con fuga de información interna (códigos de descuento de empleado)",
+   "alerts": 3,
+   "to": "N2 de guardia por teléfono, Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0004",
+   "severity": "critical",
+   "title": "Adjunto malicioso de proveedor suplantado (pedidos-hilaturas-alcoi.example) ejecutado en el equipo de marta.puig ⟶ Ransomware inminente en FS01: intento de borrar las copias de recuperación",
+   "alerts": 11,
+   "to": "N2 de guardia por teléfono, Responsable de Copias de seguridad, Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0005",
+   "severity": "critical",
+   "title": "Fatiga MFA: sergio.navarro aprobó el push 27ª vez y el atacante entró desde 198.51.100.201",
+   "alerts": 2,
+   "to": "N2 de guardia por teléfono, Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0006",
+   "severity": "critical",
+   "title": "Credential stuffing con 6 cuentas de cliente comprometidas y 6 tomas de control con fraude ⟶ Toma de control de la cuenta de cliente C710144 y compra de tarjeta regalo (250 €)",
+   "alerts": 16,
+   "to": "N2 de guardia por teléfono, Equipo de Fraude, Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0007",
+   "severity": "critical",
+   "title": "Control remoto no autorizado de LT-T07-02 con AnyDesk desde MA ⟶ RAM scraper de tarjetas en el TPV POS-T07-01 (tienda T07)",
+   "alerts": 5,
+   "to": "N2 de guardia por teléfono, Responsable de PCI DSS / Director Financiero, Directora de Operaciones (cobro en tienda), Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0008",
+   "severity": "critical",
+   "title": "Password spraying desde Tor contra la VPN con acceso correcto a svc_backup",
+   "alerts": 2,
+   "to": "N2 de guardia por teléfono, Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0009",
+   "severity": "critical",
+   "title": "Dependency confusion en ecom-frontend: tarvia-checkout-utils@9.9.1 (registro público) roba los secretos del build (AWS, NPM) ⟶ Robo de las copias de la base de datos de clientes (CRM) desde tarvia-backups-prod: ≈112 GB",
+   "alerts": 4,
+   "to": "N2 de guardia por teléfono, DPO, DPO (copias del CRM con 1,3 M clientes: notificación AEPD/CNPD en 72 h), Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0010",
+   "severity": "critical",
+   "title": "nuria.vidal (baja inminente) saca datos de clientes a mega.nz",
+   "alerts": 2,
+   "to": "N2 de guardia por teléfono, DPO, DPO, RRHH y Legal (posible brecha RGPD, plazo AEPD 72 h), Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0011",
+   "severity": "critical",
+   "title": "Campaña de phishing de packaging-iberia-pagos.example (45 buzones) con intento de manipular el triaje ⟶ Robo de sesión (AiTM) de lucia.castro: el atacante reutiliza su token desde 203.0.113.180",
+   "alerts": 13,
+   "to": "N2 de guardia por teléfono, Responsable SOC y CISO"
+  },
+  {
+   "ticket_id": "TKT-INC-0012",
+   "severity": "high",
+   "title": "Credenciales del proveedor ext.logisoft usadas desde LT (Limited Network LTD) de madrugada contra WMS01 ⟶ Exfiltración por túnel DNS desde WMS01 a cdn-wms-metrics.example (datos de clientes)",
+   "alerts": 18,
+   "to": "N2, Responsable de Operaciones (el equipo tiene acceso a la red OT), Responsable SOC"
+  }
+ ],
+ "generated_at": "2026-11-07T14:30:11.015Z"
+}

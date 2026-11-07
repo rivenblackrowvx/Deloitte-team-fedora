@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+out/cache/
+.env
+# resultados que se regeneran o que son de la sesión local
+out/triage_results.jsonl
+out/actions_log.jsonl*
+out/human_decisions.jsonl*
+out/analyst_labels.jsonl
+*.bak
