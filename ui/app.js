@@ -54,13 +54,7 @@ async function loadStatus() {
 }
 
 // ------------------------------------------------------------------------------------------- panel
-function countUp(el, to, ms = 1100, pct) {
-  const fmt = v => pct ? v.toFixed(1).replace(".", ",") + " %" : nf(Math.round(v));
-  if (SYNC) { el.textContent = fmt(to); return; }
-  const t0 = performance.now();
-  const f = t => { const p = Math.min(1, (t - t0) / ms); el.textContent = fmt(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(f); };
-  requestAnimationFrame(f);
-}
+function setNum(el, v, pct) { el.textContent = pct ? v.toFixed(1).replace(".", ",") + " %" : nf(Math.round(v)); }  // valor fijo, sin animación
 async function loadOverview() {
   const [s, db] = await Promise.all([loadStatus(), api("/api/dashboard")]);
   S.db = db; const k = db.kpi;
@@ -83,7 +77,7 @@ async function loadOverview() {
     [k.acuerdo, `acuerdo IA–analista (${k.validaciones} validaciones)`, "simulator", false, "pct"], [k.acciones, "acciones ejecutadas", "actions"], [k.alertas, `alertas en 4 semanas, ${k.tickets} tickets`, "queue"],
   ];
   $("#kpis").innerHTML = tiles.map(([v, l, go, hot]) => `<div class="kpi ${hot ? "alert" : ""}" ${go ? `data-go="${go}"` : ""}><b>0</b><span>${esc(l)}</span></div>`).join("");
-  $$("#kpis .kpi b").forEach((b, i) => { const [v, , , , f] = tiles[i]; if (f === "dec") { b.textContent = String(v).replace(".", ","); return; } countUp(b, v, 1000, f === "pct"); });
+  $$("#kpis .kpi b").forEach((b, i) => { const [v, , , , f] = tiles[i]; if (f === "dec") { b.textContent = String(v).replace(".", ","); return; } setNum(b, v, f === "pct"); });
   $$("[data-go]").forEach(x => x.onclick = () => setView(x.dataset.go));
   // Necesita tu atención
   const wf = await api("/api/workflow?filter=human");
