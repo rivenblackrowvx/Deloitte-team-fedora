@@ -12,6 +12,7 @@ import json
 import os
 from collections import Counter
 
+from . import priority as PR
 from . import engine, correlate as CO, policy as P, timeutil as T
 from .tools import Toolkit
 
@@ -71,6 +72,7 @@ def explain(r: dict) -> dict:
                         "contexto": [f for f in r.get("findings", []) if f.get("kind") != "malicious"], "inteligencia": r.get("enrichment", [])},
         "recomendaciones": r.get("recommended_actions", []),
         "prioridad": {"severidad": r["severity"], "calculo": r["severity_rationale"], "sla_triaje": sla.get("triage"), "escalado": r["escalation"],
+                      "puntuacion": PR.score(r)["score"], "franja": PR.score(r)["band"], "factores_puntuacion": PR.score(r)["factors"],
                       "atencion_inmediata": r["severity"] in ("critical", "high") and r["verdict"] == "true_positive"},
     }
 

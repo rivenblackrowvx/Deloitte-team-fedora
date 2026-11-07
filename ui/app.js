@@ -19,7 +19,7 @@ const SEVW = { critical: "Crítica", high: "Alta", medium: "Media", low: "Baja",
 const VERD = { true_positive: "Verdadero positivo", benign_true_positive: "Benigno autorizado", false_positive: "Falso positivo", needs_more_info: "Falta información" };
 const KIND = { incident: "Incidente", batch: "Lote", single: "Ticket" };
 const sv = s => `<i class="sv ${s}" title="Severidad ${SEVW[s] || s}"></i>`;
-const S = { view: "overview", tickets: [], sel: null, f: { kind: "", q: "", esc: false }, ov: null, summary: null, inc: [], isel: null };
+const S = { view: "overview", tickets: [], sel: null, f: { kind: "", q: "", esc: false, min: 0 }, ov: null, summary: null, inc: [], isel: null };
 function toast(m) { const d = document.createElement("div"); d.className = "toast"; d.textContent = m; document.body.append(d); setTimeout(() => d.remove(), 3600); }
 
 // ------------------------------------------------------------------------------------------- vistas
@@ -231,11 +231,18 @@ function renderRules() {
 // ------------------------------------------------------------------------------------------- cola
 async function loadQueue() {
   const f = S.f;
+  if (!S.levels) S.levels = await api("/api/priority/levels");
+  if (QS.has("pmin") && !S.pminOnce) { S.pminOnce = 1; f.min = +QS.get("pmin") || 0; }
   $("#qf").innerHTML = `<div class="seg">${[["", "Todo"], ["incident", "Incidentes"], ["batch", "Lotes de ruido"], ["single", "Sueltos"]].map(([k, l]) => `<button data-k="${k}" class="${f.kind === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div class="qlv" id="qlevels">${S.levels.map(l => `<button data-min="${l.from}" class="${l.to >= (f.min || 0) ? "in" : "out"}" title="${esc(l.name)}: prioridad ${l.from}–${l.to}. SLA de triaje ${esc(l.sla)}. ${esc(l.what)}">${sv(l.severity)}<span>${l.name}</span><small>${l.from}–${l.to}</small></button>`).join("")}</div>
+    <label class="qpr">Prioridad mínima <input type="range" id="fpr" min="0" max="100" step="5" value="${f.min || 0}" aria-label="Prioridad mínima"><b id="fprv">${f.min || 0}</b></label>
     <div style="display:flex;gap:12px;align-items:center;justify-content:space-between"><label><input type="checkbox" id="fesc" ${f.esc ? "checked" : ""}> Solo lo que sube al N2</label><span class="qcount" id="qcount"></span></div>
     ${f.q ? `<div style="display:flex;gap:6px;align-items:center"><span class="tag line">Búsqueda: ${esc(f.q)}</span><button class="tag" id="qclr">Quitar</button></div>` : ""}`;
   $$("#qf .seg button").forEach(b => b.onclick = () => { f.kind = b.dataset.k; loadQueue(); });
   $("#fesc").onchange = e => { f.esc = e.target.checked; loadQueue(); };
+  $$("#qlevels button").forEach(b => b.onclick = () => { const m = +b.dataset.min; f.min = f.min === m ? 0 : m; loadQueue(); });
+  $("#fpr").oninput = e => { $("#fprv").textContent = e.target.value; };
+  $("#fpr").onchange = e => { f.min = +e.target.value; loadQueue(); };
   if ($("#qclr")) $("#qclr").onclick = () => { f.q = ""; $("#gsearch").value = ""; loadQueue(); };
   await loadQueueSilently();
   const total = S.tickets.reduce((a, t) => a + t.n_alerts, 0);
@@ -243,16 +250,21 @@ async function loadQueue() {
   const target = (S.sel && S.tickets.some(t => t.ticket_id === S.sel)) ? S.sel : (S.sel || (S.tickets[0] && S.tickets[0].ticket_id));
   if (target) await openTicket(target);
 }
-async function loadQueueSilently() { const p = {}; if (S.f.kind) p.kind = S.f.kind; if (S.f.q) p.q = S.f.q; if (S.f.esc) p.escalated = "true"; const qs = new URLSearchParams(p); S.tickets = (await api("/api/tickets?" + qs)).items; renderQList(); }
+async function loadQueueSilently() { const p = {}; if (S.f.kind) p.kind = S.f.kind; if (S.f.q) p.q = S.f.q; if (S.f.esc) p.escalated = "true"; if (S.f.min) p.min_priority = S.f.min; p.sort = "priority"; const qs = new URLSearchParams(p); S.tickets = (await api("/api/tickets?" + qs)).items; renderQList(); }
 function renderQList() {
   $("#qlist").innerHTML = S.tickets.map(t => `<div class="trow ${t.escalate ? "" : "ai"} ${S.sel === t.ticket_id ? "sel" : ""}" data-id="${t.ticket_id}">
     ${sv(t.severity)}<div><div class="ttl">${esc(t.title)}</div><div class="tmeta">${t.escalate ? `<span class="tag ink">N2</span>` : `<span class="tag">Resuelto por la IA</span>`}
     <span>${KIND[t.kind]}</span><span>${nf(t.n_alerts)} alerta${t.n_alerts > 1 ? "s" : ""}</span><span>${VERD[t.verdict]}</span>
-    ${t.manipulation ? `<span class="tag line">Intento de manipulación</span>` : ""}${t.executed ? `<span class="tag line">${t.executed} acción${t.executed > 1 ? "es" : ""}</span>` : ""}${t.human ? `<span class="tag line">Revisado</span>` : ""}</div></div></div>`).join("") || `<div class="empty">Ningún ticket con esos filtros.</div>`;
+    ${t.manipulation ? `<span class="tag line">Intento de manipulación</span>` : ""}${t.executed ? `<span class="tag line">${t.executed} acción${t.executed > 1 ? "es" : ""}</span>` : ""}${t.human ? `<span class="tag line">Revisado</span>` : ""}</div></div><b class="pri" title="Prioridad ${t.priority} de 100">${t.priority}</b></div>`).join("") || `<div class="empty">Ningún ticket con esos filtros.</div>`;
   $$("#qlist .trow").forEach(r => r.onclick = () => openTicket(r.dataset.id));
 }
 async function openTicketInQueue(id) { S.sel = id; if (S.view !== "queue") await setView("queue"); else await openTicket(id); const r = $(`#qlist [data-id="${id}"]`); if (r) r.scrollIntoView({ block: "nearest" }); }
 
+function prioHTML(p, sev) {
+  if (!p) return "";
+  return `<div class="prio"><b>${p.score}</b><span>de 100 de prioridad · franja ${SEVW[sev].toLowerCase()} ${p.band[0]}–${p.band[1]}</span></div>
+    <details class="pfac"><summary>Cómo se calcula la prioridad</summary><div>La severidad ${SEVW[sev].toLowerCase()} fija la franja: empieza en ${p.band[0]}.</div>${p.factors.map(f => `<div>+${f.points} de ${f.max}: ${esc(f.factor)} (${esc(f.detail)})</div>`).join("")}<div><b>= ${p.score}</b></div></details>`;
+}
 function mathSteps(rat) {
   const [body, res] = String(rat).split("⇒"); const parts = body.split(/;\s*/).filter(Boolean);
   return parts.map(p => `<div>${esc(p.replace(/^Severidad del ticket = la de su alerta más grave \([^)]*\):\s*/, ""))}</div>`).join("") + (res ? `<div class="res">Severidad final: ${esc(res.replace(/\.$/, "").trim())}</div>` : "");
@@ -276,6 +288,7 @@ async function openTicket(id) {
     <div class="decide">
       <div class="ai"><h4>Lo que ha decidido la IA</h4>
         <div class="vbig">${VERD[t.verdict]}</div><div class="muted small">Confianza ${Math.round(t.confidence * 100)} %</div><div class="conf"><i data-w="${t.confidence * 100}"></i></div>
+        ${prioHTML(t.priority, t.severity)}
         <div class="math">${mathSteps(t.severity_rationale)}</div>
         <div class="esc">${t.escalation.escalate ? `<b>Sube a ${esc(t.escalation.to)}.</b> ${esc(t.escalation.reason)}` : `<b>No necesita a nadie.</b> Se cierra con su argumento y entra en la revisión diaria en lote.`}</div>
         <div style="margin-top:12px;display:flex;gap:8px">${t.has_report ? `<button class="btn solid" id="torep">Ver la cadena de ataque</button>` : ""}<button class="btn ghost" id="llm">Preguntar a Vigía</button></div>
@@ -609,7 +622,7 @@ function simOne(x, base) {
     <h2 class="d-title">${esc(x.title)}</h2>
     <div class="decide" style="grid-template-columns:1fr 1fr 1fr">
       <div class="ai"><h4>Clasificación</h4><div class="vbig">${VERD[x.verdict]}</div><div class="muted small">Confianza ${Math.round(x.confidence * 100)} %</div><div class="conf"><i data-w="${x.confidence * 100}"></i></div><div class="chips">${ex.factores.map(f => `<span class="tag">${esc(f.factor)}${f.valor ? ": " + esc(String(f.valor)).slice(0, 40) : ""}</span>`).join("")}</div></div>
-      <div class="ai" style="border-left:1px solid var(--fog)"><h4>Priorización</h4><div class="math">${mathSteps(pr.calculo)}</div><div class="small">SLA de triaje: <b>${esc(pr.sla_triaje || "—")}</b></div><div class="esc">${pr.escalado.escalate ? `<b>Sube a ${esc(pr.escalado.to)}.</b> ${esc(pr.escalado.reason)}` : `<b>No necesita a nadie.</b>`}</div></div>
+      <div class="ai" style="border-left:1px solid var(--fog)"><h4>Priorización</h4>${prioHTML({ score: pr.puntuacion, band: pr.franja, factors: pr.factores_puntuacion }, x.severity)}<div class="math">${mathSteps(pr.calculo)}</div><div class="small">SLA de triaje: <b>${esc(pr.sla_triaje || "—")}</b></div><div class="esc">${pr.escalado.escalate ? `<b>Sube a ${esc(pr.escalado.to)}.</b> ${esc(pr.escalado.reason)}` : `<b>No necesita a nadie.</b>`}</div></div>
       <div class="hu"><h4>Comparación con el analista</h4>${cmpBlock(x.comparison).replaceAll('class="small dim"', 'class="small" style="color:#bdbdbd"')}
         <div class="small" style="color:#bdbdbd;margin-top:6px">Lo que decidiría yo:</div>
         <div class="lab"><select id="lv">${Object.entries(VERD).map(([k, l]) => `<option value="${k}" ${k === x.verdict ? "selected" : ""}>${l}</option>`).join("")}</select><select id="ls">${Object.entries(SEVW).map(([k, l]) => `<option value="${k}" ${k === x.severity ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -870,7 +883,7 @@ async function loadDefensa() {
     <table class="def"><thead><tr><th>#</th><th>Alerta</th><th>Lo que concluye la IA</th><th>Veredicto</th><th>Criticidad</th><th>Decisión</th><th>Ticket y relación con lo conocido</th></tr></thead><tbody>
     ${it.map((x, i) => `<tr data-i="${i}"><td>${x.order}</td><td><span class="mono">${esc(x.original_id)}</span><div class="small muted">${esc(x.rule_name || x.rule_id)} · ${when(x.created_at)}</div></td>
       <td><b style="font-weight:600">${esc(x.title)}</b>${x.injection ? `<div class="small"><span class="tag line">Intento de manipular a la IA</span></div>` : ""}${x.dataset_twin ? `<div class="small muted">Ya estaba en el dataset: la IA la había triado igual en ${esc(x.dataset_twin.ticket_id)}${x.dataset_twin.verdict !== x.verdict || x.dataset_twin.severity !== x.severity ? ` (allí ${VERD[x.dataset_twin.verdict]}, ${SEVW[x.dataset_twin.severity]})` : ""}.</div>` : ""}${x.questions.length ? `<div class="small muted">Pendiente: ${esc(x.questions[0])}</div>` : ""}<div class="defnote" id="dn-${i}"></div></td>
-      <td>${VERD[x.verdict]}<div class="small muted">${Math.round(x.confidence * 100)} %</div></td><td>${sv(x.severity)} ${SEVW[x.severity]}</td>
+      <td>${VERD[x.verdict]}<div class="small muted">${Math.round(x.confidence * 100)} %</div></td><td>${sv(x.severity)} ${SEVW[x.severity]}<div class="small muted">Prioridad ${x.priority}</div></td>
       <td>${x.escalate ? `<span class="tag ink">Sube al N2</span>` : `<span class="tag">Lo resuelve la IA</span>`}</td>
       <td><button class="tag" data-tk="${esc(x.ticket_id || "")}">${esc(x.ticket_id || "")}</button>${x.related.length ? `<div class="small" style="margin-top:4px">Relacionada con ${x.related.map(r => `<button class="tag line" data-tk="${esc(r.ticket_id)}">${esc(r.ticket_id)}</button>`).join(" ")}<div class="muted">${esc(x.related[0].keys.join(", "))}</div></div>` : ""}</td></tr>`).join("")}</tbody></table>`;
   $$("table.def tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("[data-tk]")) return; openAlert(it[+tr.dataset.i].alert_id); });
@@ -974,7 +987,8 @@ async function guide(i = 0, reload) {
   for (let k = 0; k <= lv; k++) { if (!(await gw(130, run))) return; $(`#gres .c[data-k="${k}"]`).classList.add("on"); }
   if (!(await gw(250, run))) return;
   const why = x.escalate ? x.escalate_reason : (x.checks.find(c => c.reduces) || {}).line || x.reasoning[0] || x.summary;
-  $("#gres").insertAdjacentHTML("beforeend", `<div class="gverd">${sv(x.severity)}<div><div class="gv">${VERD[x.verdict]} · ${SEVW[x.severity]}</div><div class="small dim">Confianza de la IA ${Math.round(x.confidence * 100)} %: es otra cosa que la gravedad</div><div class="conf"><i style="width:${Math.round(x.confidence * 100)}%"></i></div></div></div>
+  $("#gres").insertAdjacentHTML("beforeend", `<div class="gverd">${sv(x.severity)}<div><div class="gv">${VERD[x.verdict]} · ${SEVW[x.severity]}</div><div class="small dim">Confianza de la IA ${Math.round(x.confidence * 100)} %: es otra cosa que la gravedad</div><div class="conf"><i style="width:${Math.round(x.confidence * 100)}%"></i></div></div><div class="gpri"><b>${x.priority}</b><span>de 100 de prioridad</span></div></div>
+    <details class="pfac" style="margin-top:6px"><summary>Cómo se calcula la prioridad</summary><div>La severidad ${SEVW[x.severity].toLowerCase()} fija la franja ${x.priority_band[0]}–${x.priority_band[1]}.</div>${x.priority_factors.map(f => `<div>+${f.points} de ${f.max}: ${esc(f.factor)} (${esc(f.detail)})</div>`).join("")}</details>
     <div class="small gtime">La IA: ${String(x.triage_ms).replace(".", ",")} ms · Un N1 a mano: ${nmin(x.n1_min)} <span class="muted">(estimación)</span></div>
     <div class="cardx gdec"><div class="gwho">${x.escalate ? `<span class="tag ink">Necesita una persona</span> <span>Sube a ${esc(x.escalate_to)}</span>` : x.verdict === "needs_more_info" ? `<span class="tag ink">Necesita una persona</span> <span>Falta información para decidir</span>` : `<span class="tag">Lo resuelve la IA</span> <span>sin intervención humana</span>`}</div>
       <p class="small dim">${esc(why)}</p>
@@ -1000,7 +1014,7 @@ async function guideReport() {
   const rv = it.filter(x => x.review), agree = rv.filter(x => x.review.agree).length;
   const cat = v => v === "true_positive" ? 0 : v === "needs_more_info" ? 2 : 1, CAT = ["Incidente", "Descartada", "Falta información"];
   const mx = [0, 1, 2].map(a => [0, 1, 2].map(b => rv.filter(x => cat(x.verdict) === a && cat(x.review.verdict) === b).length));
-  const rank = [...it].sort((a, b) => SEVS.indexOf(b.severity) - SEVS.indexOf(a.severity) || b.escalate - a.escalate || b.confidence - a.confidence);
+  const rank = [...it].sort((a, b) => b.priority - a.priority || SEVS.indexOf(b.severity) - SEVS.indexOf(a.severity));
   const bySev = SEVS.slice().reverse().map(v => [v, cnt(x => x.severity === v)]), mxs = Math.max(1, ...bySev.map(b => b[1]));
   const fps = it.filter(x => ["false_positive", "benign_true_positive"].includes(x.verdict));
   const need = it.filter(x => needsHuman(x) || (x.review && !x.review.agree));
@@ -1011,9 +1025,9 @@ async function guideReport() {
       <div class="gnp" style="display:flex;gap:8px"><button class="btn" id="gjson">Exportar JSON</button><button class="btn" id="gpdf">Imprimir o guardar en PDF</button><button class="btn solid" id="gagain">Repetir la demo</button></div></div>
     <div class="defsum g6"><div><b>${n}</b><span>alertas analizadas</span></div><div class="${tp ? "hot" : ""}"><b>${tp}</b><span>incidentes reales</span></div><div><b>${disc}</b><span>descartadas (falsos positivos y actividad autorizada)</span></div>
       <div><b>${hum}</b><span>necesitan a una persona</span></div><div><b>${auto} %</b><span>resuelto sin intervención humana</span></div><div><b>${String(Math.round(msIA * 10) / 10).replace(".", ",")} ms</b><span>la IA, frente a ${nmin(minN1)} de un N1 a mano (estimación)</span></div></div>
-    <h3 class="gh">Ranking por gravedad</h3>
-    <table class="def"><thead><tr><th>Severidad</th><th>Alerta</th><th>Veredicto</th><th>Confianza</th><th>Acción</th><th>Decisión</th><th>Revisión humana</th></tr></thead><tbody>
-    ${rank.map(x => `<tr data-k="${it.indexOf(x)}"><td>${sv(x.severity)} ${SEVW[x.severity]}</td><td><b style="font-weight:600">${esc(x.rule_name)}</b><div class="small muted mono">${esc(x.original_id)}</div></td><td>${VERD[x.verdict]}</td><td>${Math.round(x.confidence * 100)} %</td>
+    <h3 class="gh">Ranking por prioridad</h3>
+    <table class="def"><thead><tr><th>Prioridad</th><th>Severidad</th><th>Alerta</th><th>Veredicto</th><th>Confianza</th><th>Acción</th><th>Decisión</th><th>Revisión humana</th></tr></thead><tbody>
+    ${rank.map(x => `<tr data-k="${it.indexOf(x)}"><td><div class="rbar"><b>${x.priority}</b><div><i style="width:${x.priority}%"></i></div></div></td><td>${sv(x.severity)} ${SEVW[x.severity]}</td><td><b style="font-weight:600">${esc(x.rule_name)}</b><div class="small muted mono">${esc(x.original_id)}</div></td><td>${VERD[x.verdict]}</td><td>${Math.round(x.confidence * 100)} %</td>
       <td class="small">${esc((x.actions[0] || {}).label ? x.actions[0].label + " " + x.actions[0].target : "Documentar y cerrar")}</td><td>${needsHuman(x) ? `<span class="tag ink">Persona</span>` : `<span class="tag">IA</span>`}</td>
       <td class="small">${x.review ? (x.review.agree ? "✓ Coincide" : "✕ Discrepa") : `<span class="muted">Sin revisar</span>`}</td></tr>`).join("")}</tbody></table>
     <div class="g2">
@@ -1030,7 +1044,7 @@ async function guideReport() {
   $$("#gdbody [data-k]").forEach(r => r.onclick = () => guide(+r.dataset.k));
   $("#gagain").onclick = () => { G.seen.clear(); G.play = true; guide(0); };
   $("#gpdf").onclick = () => window.print();
-  $("#gjson").onclick = () => { const blob = new Blob([JSON.stringify({ generado: new Date().toISOString(), resumen: { alertas: n, incidentes: tp, descartadas: disc, necesitan_persona: hum, pct_sin_humano: auto, ms_ia: msIA, min_n1_estimados: minN1, revisadas: rv.length, coinciden: agree }, alertas: it.map(({ trace, raw, ...x }) => x) }, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "informe_demo_defensa.json"; a.click(); };
+  $("#gjson").onclick = () => { const blob = new Blob([JSON.stringify({ generado: new Date().toISOString(), resumen: { alertas: n, prioridad_media: Math.round(it.reduce((a, x) => a + x.priority, 0) / n), incidentes: tp, descartadas: disc, necesitan_persona: hum, pct_sin_humano: auto, ms_ia: msIA, min_n1_estimados: minN1, revisadas: rv.length, coinciden: agree }, alertas: it.map(({ trace, raw, ...x }) => x) }, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "informe_demo_defensa.json"; a.click(); };
 }
 document.addEventListener("keydown", e => {
   if ($("#gdbox").hidden || S.view !== "defensa" || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
@@ -1064,6 +1078,11 @@ async function demoDo(d, gen) {
     const row2 = $(`#qdetail .pend [data-row="${i}"]`); if (row2) { row2.classList.add("hl"); row2.scrollIntoView({ block: "center" }); }
   }
   if (d.type === "slide") { $("#slide").innerHTML = d.html; $("#slide").classList.add("open"); }
+  if (d.type === "priority") { S.f = { kind: "", q: "", esc: false, min: d.min || 0 }; $("#gsearch").value = ""; S.sel = null; if (S.view !== "queue") await setView("queue"); else await loadQueue(); }
+  if (d.type === "llm") {
+    await openTracking(await ticketOf(d.alert)); await sleep(700); if (gen !== Demo.gen) return;
+    const b = $("#v-tracking [data-an]"); if (b) { b.scrollIntoView({ block: "center", behavior: "smooth" }); b.click(); }
+  }
   if (d.highlight) hl(d.highlight);
 }
 function demoRender() {

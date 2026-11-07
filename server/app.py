@@ -21,6 +21,7 @@ sys.path.insert(0, ROOT)
 
 from soc import engine, pipeline, correlate as CO, investigate as INV, llm, workflow as WF, simulate as SIM, replay as RP, defensa as DEF  # noqa: E402
 from soc import timeutil as T  # noqa: E402
+from soc import priority as PR  # noqa: E402
 from soc.data import Dataset  # noqa: E402
 from soc.tools import Toolkit  # noqa: E402
 
@@ -38,6 +39,7 @@ S = {"ds": None, "results": {}, "tickets": [], "by_ticket": {}, "reports": {}, "
 def _load():
     ds = Dataset.load()
     results, tickets, reports, metrics = pipeline.run(ds, verbose=False, write=True)
+    PR.annotate(results, tickets)
     S.update(ds=ds, results=results, tickets=tickets, by_ticket={t["ticket_id"]: t for t in tickets},
              reports={r["ticket_id"]: r for r in reports}, metrics=metrics)
     try:  # logs nuevos de la defensa (antes de la reproducción, que lee el dataset en segundo plano)
@@ -111,6 +113,7 @@ def _brief(t):
         "has_report": t["ticket_id"] in S["reports"], "executed": len(t["executed_actions"]),
         "pending_approvals": sum(1 for a in t["recommended_actions"] if a["requires_approval"]),
         "human": (t.get("human_decisions") or [{}])[-1].get("decision"), "manipulation": bool(t.get("injection")),
+        "priority": (t.get("priority") or {}).get("score", 0),
     }
 
 
@@ -146,7 +149,7 @@ def overview():
 
 
 @app.get("/api/tickets")
-def tickets(kind: str = "", severity: str = "", verdict: str = "", q: str = "", escalated: bool = False):
+def tickets(kind: str = "", severity: str = "", verdict: str = "", q: str = "", escalated: bool = False, min_priority: int = 0, sort: str = ""):
     out = []
     for t in S["tickets"]:
         if kind and t["kind"] != kind:
@@ -159,8 +162,18 @@ def tickets(kind: str = "", severity: str = "", verdict: str = "", q: str = "", 
             continue
         if q and q.lower() not in (t["title"] + " " + " ".join(t["alert_ids"]) + json.dumps(t["affected"], ensure_ascii=False)).lower():
             continue
+        if min_priority and (t.get("priority") or {}).get("score", 0) < min_priority:
+            continue
         out.append(_brief(t))
+    if sort == "priority":
+        out.sort(key=lambda b: -b["priority"])
     return {"total": len(out), "items": out}
+
+
+@app.get("/api/priority/levels")
+def priority_levels():
+    """Los niveles de criticidad con su franja de prioridad, su SLA y qué pasa en cada uno."""
+    return [{"severity": k, "name": n, "from": lo, "to": hi, "sla": sla, "what": what} for k, n, lo, hi, sla, what in PR.LEVELS]
 
 
 @app.get("/api/tickets/{tid}")
@@ -171,7 +184,7 @@ def ticket(tid: str):
     alerts = []
     for aid in t["alert_ids"][:300]:
         r = S["results"][aid]
-        alerts.append({k: r[k] for k in ("alert_id", "rule_id", "rule_name", "created_at", "verdict", "confidence", "severity", "title")} | {"steps": len(r["trace"])})
+        alerts.append({k: r[k] for k in ("alert_id", "rule_id", "rule_name", "created_at", "verdict", "confidence", "severity", "title")} | {"steps": len(r["trace"]), "priority": (r.get("priority") or {}).get("score", 0)})
     return {**t, "alerts": alerts, "alerts_truncated": len(t["alert_ids"]) > 300, "has_report": tid in S["reports"]}
 
 
@@ -350,7 +363,7 @@ def defensa_get():
                       "created_at": r["created_at"], "title": r["title"], "verdict": r["verdict"], "confidence": r["confidence"], "severity": r["severity"],
                       "escalate": r["escalation"]["escalate"], "escalate_to": r["escalation"].get("to", ""), "ticket_id": r.get("ticket_id"),
                       "related": d["related"].get(aid, []), "triage_ms": r["triage_ms"], "injection": bool(r.get("injection")),
-                      "questions": r.get("open_questions", [])[:3], "dataset_twin": r.get("dataset_twin")})
+                      "questions": r.get("open_questions", [])[:3], "dataset_twin": r.get("dataset_twin"), "priority": r["priority"]["score"]})
     tk = [{"ticket_id": t["ticket_id"], "title": t["title"], "severity": t["severity"], "verdict": t["verdict"], "kind": t["kind"],
            "n": len(t["alert_ids"]), "escalate": t["escalation"]["escalate"], "report": t["ticket_id"] in d["reports"]} for t in d["tickets"]]
     return {"loaded": True, "loaded_at": d["loaded_at"], "seconds": d["seconds"], "items": items, "tickets": tk,
@@ -424,7 +437,8 @@ def defensa_demo():
                     "ticket_id": r.get("ticket_id"), "related": d["related"].get(aid, []), "dataset_twin": r.get("dataset_twin"),
                     "triage_ms": r["triage_ms"], "injection": bool(r.get("injection")), "questions": r.get("open_questions", [])[:3],
                     "reasoning": r.get("reasoning", [])[:3], "findings": r.get("findings", [])[:6], "trace": r.get("trace", []),
-                    "mitre": r.get("mitre", []), "facts": r.get("facts", {}), "raw": raw, "review": rv.get(aid), **ck})
+                    "mitre": r.get("mitre", []), "facts": r.get("facts", {}), "raw": raw, "review": rv.get(aid), "priority": r["priority"]["score"],
+                    "priority_band": r["priority"]["band"], "priority_factors": r["priority"]["factors"], **ck})
     return {"loaded_at": d["loaded_at"], "items": out}
 
 

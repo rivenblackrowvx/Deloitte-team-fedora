@@ -270,12 +270,39 @@ La trama también marca lo que ninguna regla detectó.
 | Seguimiento | Cada caso, fase a fase (recepción, comprensión, contexto, enriquecimiento, correlación, veredicto, decisión, contención, investigación y cierre). Muestra qué se ha comprobado, qué falta y si espera a una persona o sigue solo. Al abrir un caso, cada fase con sus comprobaciones, las aprobaciones pendientes y Vigía |
 | Simulador | Ataques reales y ruido de la base de datos, búsqueda por regla o texto, y variaciones «¿y si…?» (origen desde Tor, sin cambio aprobado, bloqueado, texto que manipula a la IA, sin evidencias). Para cada caso: criterios, indicadores, recomendaciones, priorización y comparación con la decisión del analista. «Validar» calcula el acierto y la matriz de confusión frente a los casos revisados (`soc/labels.json`) y a las decisiones que guardan los analistas |
 | Panel (embudo) | El embudo animado: las 11.061 alertas caen al gris (resueltas, agrupadas por motivo) o vuelan en negro a los 12 incidentes del N2. Debajo, los incidentes sobre las 4 semanas (fines de semana en trama, cuando nadie mira la consola) y qué hace la IA con cada regla. Todo es clicable |
-| Cola | Tres columnas: tickets; detalle con «Lo que ha decidido la IA» frente a «Lo que decides tú» (aprobaciones con nombre); contexto (afectados, alertas con su traza, inteligencia, MITRE) |
+| Cola | Tres columnas: tickets ordenados por **prioridad de 0 a 100**, con los niveles de criticidad arriba (clic en uno para filtrar desde su franja) y un deslizador de prioridad mínima; detalle con «Lo que ha decidido la IA» (con la prioridad y cómo se calcula) frente a «Lo que decides tú» (aprobaciones con nombre); contexto (afectados, alertas con su traza, inteligencia, MITRE) |
 | Investigar | La cadena de ataque en carriles por fuente, con el tiempo comprimido, más el plan de contención ejecutable, a quién avisar y los huecos de detección |
 | En directo | Pega o elige una alerta y mira cómo se escribe la investigación paso a paso hasta el veredicto |
 | Registro | Lo ejecutado en la API simulada, con quién lo aprobó y el token |
 
-Modo demo: botón «Modo demo» o tecla `d`. El guion está en `ui/demo.json`. Teclas: → / espacio para avanzar, ← para volver, P para pausar, N para ocultar las notas, Esc para salir.
+Modo demo: botón «Modo demo» o tecla `d`. Son 5 pantallas en 1 min 45 s:
+1. El panel.
+2. El tiempo real (la IA solo ve el pasado).
+3. «No obedece al atacante» (inyección de órdenes en un correo).
+4. Prioridad de 0 a 100 y niveles de criticidad (la cola filtrada desde 60).
+5. La IA generativa en local o por API (Vigía analiza un caso y se señala el selector).
+
+El guion está en `ui/demo.json`. Teclas: → / espacio para avanzar, ← para volver, P para pausar, N para ocultar las notas, Esc para salir.
+
+### Niveles de criticidad y prioridad de 0 a 100
+Cada alerta y cada ticket llevan una prioridad de 0 a 100 para ordenar y filtrar (`soc/priority.py`). La franja la fija la severidad de la política, así que la puntuación nunca contradice el nivel:
+
+| Nivel | Prioridad | SLA de triaje | Qué pasa |
+|---|---|---|---|
+| Crítica | 80–100 | 15 min | Teléfono al N2 de guardia, responsable del SOC y CISO |
+| Alta | 60–79 | 30 min | Sube al N2 |
+| Media | 40–59 | 4 h | Sube al N2 si hay indicios de compromiso |
+| Baja | 20–39 | 24 h | La resuelve la IA y la documenta |
+| Informativa | 0–19 | Lote diario | Revisión diaria en lote |
+
+Dentro de la franja, en un verdadero positivo suman:
+- la confianza (30 %);
+- la evidencia de éxito: ejecución, acceso, credenciales, persistencia, datos o fraude (30 %);
+- la criticidad del activo (20 %);
+- si sube al N2 (10 %);
+- el alcance, es decir, cuántas alertas tiene el caso (10 %).
+
+En un falso positivo o una actividad autorizada pasa al revés: cuanto más segura está la IA, más abajo va. La prioridad de un ticket es la de su alerta más prioritaria. En cada caso, «Cómo se calcula la prioridad» enseña los puntos de cada factor.
 
 ## Vigía, la IA generativa (LLM de la UAB u Ollama en local)
 Analiza cada caso, redacta para el N2, explica las simulaciones y responde preguntas sobre el caso. Se elige arriba a la derecha: el LLM de la UAB (necesita el `.env` del paso 5A) o un modelo local en Ollama, sin claves y sin que los datos salgan del equipo. Si la API falla, pasa sola al modelo local.

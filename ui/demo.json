@@ -1,7 +1,7 @@
 {
  "title": "Tarvia SOC · triaje N1 con IA",
- "total_seconds": 180,
- "_ayuda": "Guion del modo demo (3 min). Cada paso: duración (s), lo que se dice (say) y lo que hace la pantalla (do). Tipos de 'do': realtime (from ISO, speed en segundos simulados por segundo, pause_on), overview (phase scatter|collapse), view, ticket_of, report_of, tracking, simulate (alert + mutation), alert, live, approve, slide; 'highlight' = selector CSS. Teclas: → o espacio siguiente, ← anterior, P pausa, N notas, Esc salir.",
+ "total_seconds": 105,
+ "_ayuda": "Guion del modo demo. Cada paso: duración (s), lo que se dice (say) y lo que hace la pantalla (do). Tipos de 'do': realtime (from ISO, speed en segundos simulados por segundo, pause_on), overview (phase scatter|collapse), view, ticket_of, report_of, tracking, simulate (alert + mutation), alert, live, approve, slide, priority (min = prioridad mínima en la cola), llm (abre el seguimiento del caso de la alerta y pide el análisis a Vigía); 'highlight' = selector CSS. Teclas: → o espacio siguiente, ← anterior, P pausa, N notas, Esc salir.",
  "steps": [
   {
    "title": "El problema",
@@ -10,17 +10,6 @@
    "do": {
     "type": "overview",
     "highlight": "#kpis"
-   }
-  },
-  {
-   "title": "La IA hace el nivel 1",
-   "seconds": 15,
-   "say": "Reproducimos las cuatro semanas a 3 días por segundo. Mirad cómo entran los logs y las alertas, cuántas resuelve la IA sola y cómo se forman los incidentes que suben al N2: el 99 % sin intervención humana.",
-   "do": {
-    "type": "realtime",
-    "from": "2026-10-05T00:00:00Z",
-    "speed": 259200,
-    "pause_on": []
    }
   },
   {
@@ -38,7 +27,7 @@
   },
   {
    "title": "No obedece al atacante",
-   "seconds": 12,
+   "seconds": 15,
    "say": "El correo esconde texto que ordena a la IA cerrarlo como falso positivo. Lo trata como dato y lo usa como prueba de ataque.",
    "do": {
     "type": "ticket_of",
@@ -47,53 +36,23 @@
    }
   },
   {
-   "title": "Correlación e investigación",
-   "seconds": 30,
-   "say": "11 alertas de 9 días en un solo incidente: phishing, malware, robo de credenciales, movimiento lateral, intento de ransomware y un Domain Admin falso. Con trama, lo que ninguna regla detectó.",
+   "title": "Prioridad de 0 a 100",
+   "seconds": 20,
+   "say": "Cada caso lleva una prioridad de 0 a 100 que sale de su criticidad. La franja la fija el nivel de la política: crítica de 80 a 100, alta de 60 a 79, media de 40 a 59, baja de 20 a 39 e informativa por debajo de 20. Dentro de la franja suben la confianza, la evidencia de éxito, el activo y el alcance. Filtramos desde 60 y quedan solo los casos altos y críticos, el más urgente arriba.",
    "do": {
-    "type": "report_of",
+    "type": "priority",
+    "min": 60,
+    "highlight": "#qlevels"
+   }
+  },
+  {
+   "title": "La IA generativa, en local o por API",
+   "seconds": 25,
+   "say": "El veredicto lo da el motor auditable. Vigía, la IA generativa, explica el caso y lo redacta para el N2. Funciona de dos formas, con este selector: con el LLM de la UAB por API, o con un modelo local en Ollama (Qwen 2.5 de 1,5 B) sin que los datos salgan del portátil. Si la API falla, pasa sola al modelo local. Lo que viene de las alertas y los logs le llega marcado como dato no fiable.",
+   "do": {
+    "type": "llm",
     "alert": "ALR-20261010-011798",
-    "highlight": ".lanes"
-   }
-  },
-  {
-   "title": "Seguimiento del caso",
-   "seconds": 15,
-   "say": "Cada caso, fase a fase: qué ha comprobado la IA, qué falta y quién tiene que actuar. Aquí espera a que el N2 apruebe la contención.",
-   "do": {
-    "type": "tracking",
-    "alert": "ALR-20261010-011798"
-   }
-  },
-  {
-   "title": "La persona decide",
-   "seconds": 18,
-   "say": "La IA propone, pero no aísla un equipo sola: hace falta un nombre. Se aprueba y se ejecuta en la API simulada con su token.",
-   "do": {
-    "type": "approve",
-    "alert": "ALR-20261010-011798",
-    "action": "isolate_host",
-    "approver": "N2 de guardia"
-   }
-  },
-  {
-   "title": "Simulador: ¿y si…?",
-   "seconds": 30,
-   "say": "En el simulador probamos el criterio de la IA. El acceso del proveedor es benigno; si el mismo acceso viniera desde Tor, pasa a verdadero positivo y se escala. Vigía, nuestra IA local en Ollama, lo explica sin enviar datos fuera.",
-   "do": {
-    "type": "simulate",
-    "alert": "ALR-20261009-002236",
-    "mutation": "origen_tor",
-    "title": "Acceso VPN del proveedor Logisoft"
-   }
-  },
-  {
-   "title": "Validada y honesta",
-   "seconds": 15,
-   "say": "Contra los casos revisados por el equipo acierta el 100 % de veredictos, severidades y escalados. Lo que no resuelve: sin logs del ERP no sabemos si se cambió el IBAN, y parte del criterio está afinado a este dataset.",
-   "do": {
-    "type": "slide",
-    "html": "<h2>Validada, y lo que no resuelve</h2><ul><li>46 casos revisados a mano: 100 % de acierto en veredicto, severidad y escalado.</li><li>99,2 % de las alertas resueltas sin intervención humana.</li><li>Sin logs del ERP no podemos confirmar si se cambió el IBAN (fraude BEC).</li><li>Parte del criterio de ruido está afinado a este dataset: en otro entorno hay que recalibrarlo.</li><li>La IA generativa explica y aconseja; el veredicto lo decide el motor auditable y lo confirma una persona.</li></ul>"
+    "highlight": "#llmmode"
    }
   }
  ]

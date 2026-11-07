@@ -109,6 +109,8 @@ def run(ds, raw_alerts: list[dict], known_results: dict | None = None) -> dict:
                     if tid:
                         hits.setdefault(tid, []).append(k)
             related[aid] = [{"ticket_id": tid, "keys": sorted(set(ks))[:4]} for tid, ks in sorted(hits.items(), key=lambda x: -len(x[1]))[:3]]
+    from . import priority as PR
+    PR.annotate(res, tickets)
     out = {"loaded_at": T.iso(dt.datetime.now(T.UTC)), "ids": ids, "results": res, "tickets": tickets, "reports": reports,
            "related": related, "seconds": round(time.time() - t0, 3)}
     return out
