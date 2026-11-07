@@ -11,16 +11,149 @@ reconstruye la cadena de ataque de lo escalado y propone la contención, que sol
 
 Así, el 99,2 % de las alertas se resuelve sin intervención humana y el N2 solo ve 83.
 
-## Arranque rápido
+## Instalación paso a paso (para que os funcione exactamente igual)
+
+Sigue los pasos en orden y no te saltes ninguno. Las versiones están fijadas: mismo código, mismo dataset, mismo Python, mismas librerías y mismo modelo de IA.
+
+| Pieza | Versión exacta |
+|---|---|
+| Este repositorio | rama `main` |
+| Dataset de la organización | `dttdfr/DTT-UAB-The-Hack`, commit `5d75692` |
+| Python | 3.12 (lo instala `uv`, no hace falta tenerlo) |
+| Librerías | las de `requirements.txt` (todas con `==`) |
+| Ollama | 0.40.15 o posterior |
+| Modelo de IA | `qwen2.5:3b` (el que usa la caché de la demo) |
+
+**Requisitos:** `git`, unos 5 GB libres en disco y un navegador (Chrome, Firefox o Edge). En Windows, PowerShell.
+
+### 1. Instalar `uv`, el gestor de Python
 ```bash
-uv venv ../.venv && uv pip install --python ../.venv/bin/python -r requirements.txt
-./run.sh                      # API simulada del SOC (:8000) + nuestra API y UI (:8080)
-# http://localhost:8080          UI   ·  tecla «d» o botón «Modo demo (3 min)»
-python -m soc.pipeline        # solo el motor: genera out/tickets.jsonl, out/incidents.json, out/metrics.json
-python -m tests.test_scenarios   # regresión del criterio (46 veredictos + 8 agrupaciones esperadas)
-python -m soc.pipeline --alerts defensa.jsonl --only-new   # el día de la defensa: tría solo las alertas nuevas
+# Linux / macOS
+curl -LsSf https://astral.sh/uv/install.sh | sh
+# Cierra y vuelve a abrir la terminal, y comprueba:
+uv --version
 ```
-El dataset se busca en `../DTT-UAB-The-Hack` (o en la variable `TARVIA_DATA`). La primera carga indexa 814k eventos (~25 s) y luego usa caché (~3 s).
+```powershell
+# Windows (PowerShell)
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+# Cierra y vuelve a abrir PowerShell, y comprueba:
+uv --version
+```
+
+### 2. Descargar los dos repositorios, uno al lado del otro
+La estructura tiene que quedar así:
+```
+hackathon/
+├── DTT-UAB-The-Hack/   (dataset de la organización)
+├── tarvia-soc-ai/      (este repositorio)
+└── .venv/              (lo crea el paso 3)
+```
+```bash
+# Linux / macOS
+mkdir -p ~/hackathon && cd ~/hackathon
+git clone https://github.com/dttdfr/DTT-UAB-The-Hack
+git -C DTT-UAB-The-Hack checkout 5d75692
+git clone https://github.com/arturmoret/tarvia-soc-ai
+```
+```powershell
+# Windows
+mkdir $HOME\hackathon; cd $HOME\hackathon
+git clone https://github.com/dttdfr/DTT-UAB-The-Hack
+git -C DTT-UAB-The-Hack checkout 5d75692
+git clone https://github.com/arturmoret/tarvia-soc-ai
+```
+El repositorio `tarvia-soc-ai` es privado. Para clonarlo, la cuenta de GitHub tiene que estar invitada como colaboradora; si `git` pide usuario, haz antes `gh auth login`.
+
+### 3. Crear el entorno de Python con las librerías exactas
+```bash
+# Linux / macOS (desde ~/hackathon)
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r tarvia-soc-ai/requirements.txt
+```
+```powershell
+# Windows (desde $HOME\hackathon)
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -r tarvia-soc-ai\requirements.txt
+```
+
+### 4. Comprobar que el motor da los mismos resultados
+```bash
+# Linux / macOS
+cd ~/hackathon/tarvia-soc-ai
+../.venv/bin/python -m tests.test_scenarios
+```
+```powershell
+# Windows
+cd $HOME\hackathon\tarvia-soc-ai
+..\.venv\Scripts\python.exe -m tests.test_scenarios
+```
+La primera vez tarda 1 o 2 minutos, porque indexa 814.471 eventos y crea `out/cache/`; las siguientes, segundos. Tiene que terminar con estas dos líneas (los segundos pueden variar):
+```
+46 veredictos, 8 agrupaciones y 6 reglas de ruido comprobadas · 11061 alertas → 68 tickets (12 escalados) en 30 s
+OK: todo el criterio esperado se cumple
+```
+Si sale otra cifra, el dataset no está en el commit `5d75692` o no está en la carpeta de al lado (repite el paso 2).
+
+### 5. Instalar la IA local (Ollama) y el modelo
+```bash
+# Linux, sin sudo (se instala en ~/.local/ollama)
+mkdir -p ~/.local/ollama
+curl -L https://ollama.com/download/ollama-linux-amd64.tar.zst | tar --zstd -x -C ~/.local/ollama
+~/.local/ollama/bin/ollama serve &        # déjalo corriendo
+~/.local/ollama/bin/ollama pull qwen2.5:3b
+```
+- **macOS:** instala la app desde https://ollama.com/download, ábrela y ejecuta `ollama pull qwen2.5:3b`.
+- **Windows:** instala desde https://ollama.com/download (se queda en la bandeja del sistema) y, en PowerShell, ejecuta `ollama pull qwen2.5:3b`.
+
+Comprueba que responde con `curl http://127.0.0.1:11434/api/tags`; en la lista tiene que aparecer `qwen2.5:3b`.
+
+Los análisis de Vigía de la demo ya vienen hechos en `out/llm_cache.json` para el modelo `qwen2.5:3b`. Con ese modelo salen al instante. Si usáis otro modelo, hay que regenerarlos (paso 7).
+
+### 6. Arrancarlo todo y abrir la demo
+```bash
+# Linux / macOS
+cd ~/hackathon/tarvia-soc-ai && ./run.sh
+```
+```powershell
+# Windows (si PowerShell bloquea el script: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned)
+cd $HOME\hackathon\tarvia-soc-ai; .\run.ps1
+```
+Espera a que salga `Application startup complete` (unos 30 s, porque tría las 11.061 alertas al arrancar). Después abre **http://localhost:8080** y pulsa **«Modo demo»** o la tecla `d`.
+
+Arriba a la derecha tienen que verse dos puntos rellenos: «API simulada del SOC» y «Capa LLM».
+
+### 7. (Opcional) Usar la GPU de otro portátil para la IA
+En el portátil con GPU (por ejemplo, la RTX 3070 de 6 GB):
+```bash
+ollama pull qwen2.5:7b
+OLLAMA_HOST=0.0.0.0 ollama serve          # en Windows: $env:OLLAMA_HOST="0.0.0.0"; ollama serve
+```
+En el portátil que presenta, poniendo la IP del de la GPU:
+```bash
+OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ./run.sh
+# Windows: $env:OLLAMA_HOST="http://192.168.1.50:11434"; $env:TARVIA_LLM_MODEL="qwen2.5:7b"; .\run.ps1
+```
+Con otro modelo, pregenera los análisis de la demo con las mismas variables de entorno:
+```bash
+OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/python -m soc.llm
+OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/python -m soc.llm --sim
+```
+
+### Otros comandos útiles
+```bash
+../.venv/bin/python -m soc.pipeline                                   # solo el motor: regenera out/
+../.venv/bin/python -m soc.pipeline --alerts defensa.jsonl --only-new  # día de la defensa: tría solo las alertas nuevas
+```
+En Windows, cambia `../.venv/bin/python` por `..\.venv\Scripts\python.exe`.
+
+### Problemas frecuentes
+- **«address already in use» (puertos 8000 u 8080):** ya hay otra copia arrancada. Ciérrala, o abre directamente http://localhost:8080.
+- **«Capa LLM» vacía:** Ollama no está arrancado (`ollama serve`) o falta el modelo (`ollama pull qwen2.5:3b`). El resto funciona igual sin él.
+- **«API simulada» vacía:** no se ha arrancado `mock_soc_api.py`. `run.sh` y `run.ps1` lo arrancan solos si el dataset está en `../DTT-UAB-The-Hack`.
+- **El dataset está en otra carpeta:** indícala con `TARVIA_DATA=/ruta/al/DTT-UAB-The-Hack ./run.sh` (en Windows, `$env:TARVIA_DATA="C:\ruta"`).
+- **Has cambiado algo del dataset y los resultados no cambian:** borra `out/cache/` para que vuelva a indexar.
+- **La tipografía se ve distinta:** se carga de Google Fonts. Sin internet usa la fuente del sistema; todo funciona igual.
+- **Repetir la demo desde cero:** el modo demo borra solo las aprobaciones de la pasada anterior. También puedes pedirlo con `curl -X POST localhost:8080/api/demo/reset`.
 
 ## La interfaz
 Pantalla completa, en blanco y negro. **El negro significa "aquí tiene que mirar una persona"** y el gris significa "lo ha resuelto la IA".
