@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
 
 import requests
@@ -267,12 +268,26 @@ def _stream_api(messages, max_tokens):
                 yield ch
 
 
+_CLOCK = threading.RLock()
+_CMEM = {"mtime": None, "data": {}}
+
+
 def _cache():
-    try:
-        with open(CACHE, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    """Caché en memoria, recargada si el fichero cambia. Si el fichero se lee a medias, se sigue con lo que había:
+    nunca se toma por vacío (eso hacía que una escritura simultánea borrara toda la caché)."""
+    with _CLOCK:
+        try:
+            m = os.path.getmtime(CACHE)
+        except OSError:
+            return _CMEM["data"]
+        if m != _CMEM["mtime"]:
+            try:
+                with open(CACHE, encoding="utf-8") as f:
+                    _CMEM["data"] = json.load(f)
+                _CMEM["mtime"] = m
+            except Exception:
+                pass
+        return _CMEM["data"]
 
 
 def cached(tid: str):
@@ -285,11 +300,15 @@ def cached(tid: str):
 
 
 def store(tid: str, text: str):
-    c = _cache()
-    c[f"{current_model()}|{tid}"] = {"text": text, "model": current_model(), "at": time.strftime("%Y-%m-%d %H:%M")}
-    os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-    with open(CACHE, "w", encoding="utf-8") as f:
-        json.dump(c, f, ensure_ascii=False, indent=1)
+    with _CLOCK:
+        c = _cache()
+        c[f"{current_model()}|{tid}"] = {"text": text, "model": current_model(), "at": time.strftime("%Y-%m-%d %H:%M")}
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        tmp = CACHE + f".{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(c, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, CACHE)  # atómico: quien lea ve el fichero viejo o el nuevo, nunca uno a medias
+        _CMEM["mtime"] = os.path.getmtime(CACHE)
 
 
 def analyze_messages(ctx: str):
