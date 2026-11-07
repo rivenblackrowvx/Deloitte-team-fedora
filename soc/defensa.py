@@ -115,6 +115,21 @@ def run(ds, raw_alerts: list[dict], known_results: dict | None = None) -> dict:
 
 
 LOGDIR = os.path.join(DIR, "logs")
+REVIEWS = os.path.join(DIR, "revisiones.json")
+ENSAYO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "demo", "ensayo_10.jsonl"))
+
+
+def save_reviews(rv: dict):
+    os.makedirs(DIR, exist_ok=True)
+    with open(REVIEWS, "w", encoding="utf-8") as f:
+        json.dump(rv, f, ensure_ascii=False, indent=1)
+
+
+def load_reviews() -> dict:
+    if os.path.exists(REVIEWS):
+        with open(REVIEWS, encoding="utf-8") as f:
+            return json.load(f)
+    return {}
 
 
 def log_source(name: str) -> str | None:
@@ -190,8 +205,9 @@ def load_saved():
 
 def clear():
     import shutil
-    if os.path.exists(FILE):
-        os.remove(FILE)
+    for p in (FILE, REVIEWS):
+        if os.path.exists(p):
+            os.remove(p)
     shutil.rmtree(LOGDIR, ignore_errors=True)  # los eventos ya cargados siguen en memoria hasta reiniciar
 
 

@@ -21,7 +21,7 @@ from .tools import Toolkit
 HERE = os.path.dirname(__file__)
 CACHE = os.path.abspath(os.path.join(HERE, "..", "out", "cache", "replay_v1.json.gz"))
 BUCKET_S = 600  # caudal de logs por fuente en tramos de 10 minutos
-NOT_TRIAGE = {"llm.py", "defensa.py", "simulate.py", "workflow.py", "__main__.py"}  # no cambian el triaje: no invalidan la caché
+NOT_TRIAGE = {"llm.py", "defensa.py", "checklist.py", "simulate.py", "workflow.py", "__main__.py"}  # no cambian el triaje: no invalidan la caché
 SEV = ["informational", "low", "medium", "high", "critical"]
 VER = ["true_positive", "benign_true_positive", "false_positive", "needs_more_info"]
 

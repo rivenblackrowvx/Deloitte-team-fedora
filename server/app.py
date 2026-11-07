@@ -51,6 +51,7 @@ def _load():
         saved = DEF.load_saved()
         if saved:
             _apply_defensa(DEF.run(ds, saved, results))
+            S["defensa"]["reviews"] = DEF.load_reviews()
             print(f"[defensa] {len(saved)} alertas de la defensa recuperadas de out/defensa/")
     except Exception as ex:
         print("[defensa] no se pudieron recuperar:", ex)
@@ -373,9 +374,7 @@ async def defensa_logs(request: __import__("fastapi").Request, src: str = "", na
     return r
 
 
-@app.post("/api/defensa")
-async def defensa_load(request: __import__("fastapi").Request):
-    body = (await request.body()).decode("utf-8", "replace")
+def _load_defensa_text(body: str):
     try:
         raw = DEF.parse(body)
     except ValueError as ex:
@@ -384,8 +383,70 @@ async def defensa_load(request: __import__("fastapi").Request):
         _drop_defensa()  # antes de triar: si repiten IDs de una carga anterior, que no choquen
         d = DEF.run(S["ds"], raw, {k: v for k, v in S["results"].items() if not v.get("defensa")})
         DEF.save(raw)
+        DEF.save_reviews({})
         _apply_defensa(d)
     return defensa_get()
+
+
+@app.post("/api/defensa")
+async def defensa_load(request: __import__("fastapi").Request):
+    return _load_defensa_text((await request.body()).decode("utf-8", "replace"))
+
+
+@app.post("/api/defensa/ensayo")
+def defensa_ensayo():
+    """Carga el ensayo: 10 alertas reales del dataset de Tarvia (demo/ensayo_10.jsonl), como si nos las dieran el día de la defensa."""
+    with open(DEF.ENSAYO, encoding="utf-8") as f:
+        return _load_defensa_text(f.read())
+
+
+@app.get("/api/defensa/demo")
+def defensa_demo():
+    """Todo lo que necesita la demo guiada: por alerta, el triaje completo y el checklist N1 derivado de él."""
+    from soc import checklist as CK
+    d = S.get("defensa")
+    if not d:
+        raise HTTPException(404, "No hay alertas de la defensa cargadas")
+    tk = {t["ticket_id"]: t for t in d["tickets"]}
+    rv = d.setdefault("reviews", {})
+    esc_known = {t["ticket_id"] for t in S["tickets"] if not t.get("defensa") and t["escalation"]["escalate"]}
+    out = []
+    for aid in d["ids"]:
+        r = d["results"][aid]
+        a = S["ds"].alerts.get(aid) or {}
+        raw = {k: v for k, v in a.items() if not k.startswith("_")}
+        raw["alert_id"] = r["original_id"]
+        ck = CK.build(r, a, tk.get(r.get("ticket_id")), d["related"].get(aid), esc_known)
+        out.append({"alert_id": aid, "original_id": r["original_id"], "order": r["order"], "rule_id": r["rule_id"], "rule_name": r["rule_name"],
+                    "created_at": r["created_at"], "title": r["title"], "summary": r["summary"], "verdict": r["verdict"], "confidence": r["confidence"],
+                    "severity": r["severity"], "rule_severity": r["rule_severity"], "severity_rationale": r.get("severity_rationale", ""),
+                    "escalate": r["escalation"]["escalate"], "escalate_to": r["escalation"].get("to", ""), "escalate_reason": CK.es(r["escalation"].get("reason", "")),
+                    "ticket_id": r.get("ticket_id"), "related": d["related"].get(aid, []), "dataset_twin": r.get("dataset_twin"),
+                    "triage_ms": r["triage_ms"], "injection": bool(r.get("injection")), "questions": r.get("open_questions", [])[:3],
+                    "reasoning": r.get("reasoning", [])[:3], "findings": r.get("findings", [])[:6], "trace": r.get("trace", []),
+                    "mitre": r.get("mitre", []), "facts": r.get("facts", {}), "raw": raw, "review": rv.get(aid), **ck})
+    return {"loaded_at": d["loaded_at"], "items": out}
+
+
+@app.post("/api/defensa/review")
+def defensa_review(body: dict = Body(...)):
+    """Lo que opina la persona que presenta (o el analista) de cada veredicto: sirve para comparar IA frente a humano."""
+    d = S.get("defensa")
+    aid = body.get("alert_id")
+    if not d or aid not in d["results"]:
+        raise HTTPException(404, "Esa alerta no es de la defensa")
+    rv = d.setdefault("reviews", {})
+    if body.get("clear"):
+        rv.pop(aid, None)
+    else:
+        agree = bool(body.get("agree"))
+        verdict = d["results"][aid]["verdict"] if agree else body.get("verdict") or ""
+        if verdict not in ("true_positive", "benign_true_positive", "false_positive", "needs_more_info"):
+            raise HTTPException(400, "Indica el veredicto que daría el analista")
+        rv[aid] = {"agree": agree, "verdict": verdict, "note": str(body.get("note") or "")[:400], "analyst": str(body.get("analyst") or "Analista")[:60],
+                   "at": T.iso(dt.datetime.now(T.UTC))}
+    DEF.save_reviews(rv)
+    return rv.get(aid) or {}
 
 
 @app.delete("/api/defensa")

@@ -276,7 +276,12 @@ def _cache():
 
 
 def cached(tid: str):
-    return _cache().get(f"{current_model()}|{tid}")
+    """Texto ya generado: el del modelo actual y, si no lo hay, el de otro modelo (así la demo sale igual sin IA disponible)."""
+    c = _cache()
+    hit = c.get(f"{current_model()}|{tid}")
+    if hit:
+        return hit
+    return next((v for k, v in c.items() if k.split("|", 1)[-1] == tid), None)
 
 
 def store(tid: str, text: str):

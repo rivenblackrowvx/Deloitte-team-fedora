@@ -187,8 +187,59 @@ En Windows, cambia `../.venv/bin/python` por `..\.venv\Scripts\python.exe`.
    - lo que concluye la IA, el veredicto, la criticidad y si sube al N2;
    - el ticket en que la agrupa y su relación con los incidentes que ya conocemos (por las entidades o IOCs que comparten);
    - si la alerta ya estaba en el dataset, con qué ticket se trió allí.
-5. Para enseñarlo al jurado, usa **Presentar una a una**. Abre la investigación de cada alerta con su traza y pide la nota de Vigía. Teclas: → siguiente, ← anterior, Esc salir. Clic en una fila para abrir esa alerta; clic en un ticket para verlo en la cola.
+5. Para enseñarlo al jurado, usa **Demo guiada** (detalles abajo). Clic en una fila para abrir esa alerta con su traza; clic en un ticket para verlo en la cola.
 6. **Cargar otras** quita las alertas de la defensa. El resto de la web no cambia en ningún momento.
+
+Para ensayar hoy, en la pestaña vacía pulsa **Ensayar con 10 alertas reales de Tarvia**. Carga `demo/ensayo_10.jsonl`, que son 10 alertas copiadas tal cual de `alertas.jsonl`:
+- un password spraying desde Tor con acceso correcto;
+- un adjunto ejecutado;
+- el escaneo autorizado de NESSUS01;
+- un viaje notificado;
+- el ransomware de FS01;
+- un túnel DNS;
+- un antivirus que bloqueó;
+- una inyección bloqueada por el WAF;
+- Excel abriendo SAP (falso positivo);
+- el proveedor Logisoft, un caso ambiguo que pasa a una persona.
+
+Como ya estaban en el dataset, cada una indica en qué ticket se trió allí. Las notas de Vigía de estas 10 ya vienen guardadas en `out/llm_cache.json`, así que el ensayo sale igual sin API ni Ollama.
+
+### Demo guiada
+Va alerta a alerta, en tres columnas.
+- **Izquierda, la alerta:** las entidades, lo que dice el SIEM, la alerta original y, al terminar, lo que ha averiguado la IA.
+- **Centro, el checklist de un N1 hecho por la IA:** 10 comprobaciones con su estado (✓ correcto, ! sospechoso, ✕ crítico, – no aplica), el resultado y el dato consultado. Después vienen:
+  - la escala de severidad con el cálculo de la política (regla × criticidad, ±1);
+  - el veredicto y la confianza, mostradas por separado;
+  - el tiempo de la IA frente a una estimación de un N1 a mano;
+  - la decisión: qué acciones, quién las aprueba y si lo resuelve la IA o necesita a una persona y por qué;
+  - «¿Estás de acuerdo?», para que el analista o quien presente marque si coincide.
+- **Derecha:** cada consulta que hace la IA, en directo, y la nota de Vigía.
+
+Al acabar la última alerta se abre el **informe**. Incluye:
+- el resumen en números;
+- el ranking por gravedad (clic en una fila para volver a esa alerta);
+- el reparto por severidad;
+- la IA frente a la persona (matriz con las revisiones marcadas);
+- las descartadas y qué las descartó;
+- los casos que necesitan a una persona, con las discrepancias destacadas;
+- una conclusión;
+- exportar a JSON o imprimir o guardar en PDF.
+
+| Tecla o botón | Qué hace |
+|---|---|
+| Espacio / Pausa | Para y reanuda en cualquier momento, también a mitad del checklist |
+| → / ← | Alerta siguiente o anterior (en la última, → abre el informe) |
+| Velocidad ×1 / ×2 | Duración |
+| Explicaciones | Muestra debajo de cada comprobación qué está haciendo la IA |
+| Esc / Salir | Vuelve a la lista |
+
+Duración sin pausas:
+- **×1:** unos 18 s por alerta (10 comprobaciones a 0,55 s y 12 s para leer la decisión). Con 10 alertas, unos **3 min**.
+- **×2:** unos **1 min 35 s**.
+
+Marcar «De acuerdo» o «No» pausa la demo, para que dé tiempo a explicarlo.
+
+El checklist no decide nada: traduce a los pasos de un N1 lo que el motor ya ha consultado y concluido (`soc/checklist.py`). Los minutos de un N1 a mano son una **estimación declarada**: minutos típicos por comprobación, menos si sale limpia y más si hay que profundizar. No son una medida.
 
 Las alertas cargadas se guardan en `out/defensa/` (fuera de git), así que siguen ahí aunque reinicies la web.
 

@@ -842,7 +842,7 @@ async function loadDefensa() {
     box.innerHTML = `<h2 class="vt">Alertas de la defensa</h2><p class="dim" style="margin:4px 0 16px">Cuando os den el set de alertas, suéltalo aquí. La IA las tría, las agrupa y las relaciona con lo que ya conocemos en un segundo.</p>
       <label class="drop" id="drop"><b>Suelta aquí el fichero de alertas</b><span class="dim">o haz clic para elegirlo (JSON o JSONL, como alertas.jsonl). Si traen logs nuevos, suéltalos a la vez con su nombre de fuente: edr_events.jsonl, proxy.csv…</span><input type="file" id="deffile" accept=".json,.jsonl,.txt,.csv" multiple hidden></label>
       <p class="small dim" style="margin:16px 0 6px">O pega el contenido:</p><textarea id="deftxt" style="width:100%;height:160px;max-width:900px;display:block;border:1px solid var(--rule);border-radius:8px;padding:10px;font:12px var(--mono);background:var(--paper);color:var(--ink)" placeholder='{"alert_id": "...", "rule_id": "UC-...", ...}'></textarea>
-      <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><button class="btn solid" id="defgo">Cargar e investigar</button><span class="small muted">Plan B por terminal: <span class="mono">../.venv/bin/python -m soc.defensa alertas.jsonl</span> y reinicia la web.</span></div>`;
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><button class="btn solid" id="defgo">Cargar e investigar</button><button class="btn" id="defens">Ensayar con 10 alertas reales de Tarvia</button><span class="small muted">Plan B por terminal: <span class="mono">../.venv/bin/python -m soc.defensa alertas.jsonl</span> y reinicia la web.</span></div>`;
     const srcOf = name => { const n = name.toLowerCase(); if (n.startsWith("alert")) return null; const h = d.sources.filter(x => n === x || [".", "_", "-"].some(c => n.startsWith(x + c))); return h.sort((a, b) => b.length - a.length)[0] || null; };
     const send = async text => { try { toast("Investigando las alertas…"); await api("/api/defensa", { method: "POST", body: text }); S.wfCounts = null; toast("Alertas de la defensa cargadas"); loadDefensa(); } catch (e) { toast("No se han podido cargar las alertas: " + e.message); } };
     const sendFiles = async files => {
@@ -859,12 +859,13 @@ async function loadDefensa() {
     ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
     drop.addEventListener("drop", e => { if (e.dataTransfer.files.length) sendFiles(e.dataTransfer.files); });
     $("#deffile").onchange = e => { if (e.target.files.length) sendFiles(e.target.files); };
+    $("#defens").onclick = async () => { try { toast("Cargando el ensayo…"); await api("/api/defensa/ensayo", { method: "POST" }); S.wfCounts = null; loadDefensa(); } catch (e) { toast(e.message); } };
     $("#defgo").onclick = () => { const t = $("#deftxt").value.trim(); if (!t) return toast("Pega primero las alertas."); send(t); };
     return;
   }
   const it = d.items, cnt = v => it.filter(x => x.verdict === v).length, esc_ = it.filter(x => x.escalate).length;
   box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:end;gap:16px"><div><h2 class="vt">Alertas de la defensa</h2><p class="dim small" style="margin-top:4px">${it.length} alertas cargadas el ${esc(new Date(d.loaded_at).toLocaleString("es-ES"))} e investigadas en ${Math.round(d.seconds * 1000)} ms. Agrupadas en ${d.tickets.length} ticket${d.tickets.length > 1 ? "s" : ""}.${(lg => lg.length ? " Logs nuevos añadidos: " + lg.map(([k, v]) => `${nf(v)} de ${esc(k)}`).join(", ") + "." : "")(Object.entries(d.logs.reduce((m, l) => (m[l.src] = (m[l.src] || 0) + l.added, m), {})).filter(([, v]) => v))}</p></div>
-      <div style="display:flex;gap:8px"><button class="btn solid" id="defplay">Presentar una a una</button><button class="btn" id="defnotes">Pedir a Vigía una nota de cada una</button><button class="btn ghost" id="defclr">Cargar otras</button></div></div>
+      <div style="display:flex;gap:8px"><button class="btn solid" id="defplay">Demo guiada</button><button class="btn" id="defrep">Informe</button><button class="btn" id="defnotes">Pedir a Vigía una nota de cada una</button><button class="btn ghost" id="defclr">Cargar otras</button></div></div>
     <div class="defsum"><div class="${esc_ ? "hot" : ""}"><b>${esc_}</b><span>suben al N2</span></div><div><b>${cnt("true_positive")}</b><span>verdaderos positivos</span></div><div><b>${cnt("benign_true_positive")}</b><span>actividad autorizada</span></div><div><b>${cnt("false_positive")}</b><span>falsos positivos</span></div><div><b>${cnt("needs_more_info")}</b><span>falta información (decide una persona)</span></div></div>
     <table class="def"><thead><tr><th>#</th><th>Alerta</th><th>Lo que concluye la IA</th><th>Veredicto</th><th>Criticidad</th><th>Decisión</th><th>Ticket y relación con lo conocido</th></tr></thead><tbody>
     ${it.map((x, i) => `<tr data-i="${i}"><td>${x.order}</td><td><span class="mono">${esc(x.original_id)}</span><div class="small muted">${esc(x.rule_name || x.rule_id)} · ${when(x.created_at)}</div></td>
@@ -872,33 +873,170 @@ async function loadDefensa() {
       <td>${VERD[x.verdict]}<div class="small muted">${Math.round(x.confidence * 100)} %</div></td><td>${sv(x.severity)} ${SEVW[x.severity]}</td>
       <td>${x.escalate ? `<span class="tag ink">Sube al N2</span>` : `<span class="tag">Lo resuelve la IA</span>`}</td>
       <td><button class="tag" data-tk="${esc(x.ticket_id || "")}">${esc(x.ticket_id || "")}</button>${x.related.length ? `<div class="small" style="margin-top:4px">Relacionada con ${x.related.map(r => `<button class="tag line" data-tk="${esc(r.ticket_id)}">${esc(r.ticket_id)}</button>`).join(" ")}<div class="muted">${esc(x.related[0].keys.join(", "))}</div></div>` : ""}</td></tr>`).join("")}</tbody></table>`;
-  $$("table.def tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("[data-tk]")) return; DefP.go(+tr.dataset.i, true); });
+  $$("table.def tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("[data-tk]")) return; openAlert(it[+tr.dataset.i].alert_id); });
   $$("[data-tk]").forEach(b => b.onclick = e => { e.stopPropagation(); const t = b.dataset.tk; if (t) openTicketInQueue(t); });
-  $("#defplay").onclick = () => DefP.start();
-  if (QS.has("defp")) DefP.go(+QS.get("defp") || 0, !(DefP.on = true));
+  $("#defplay").onclick = () => { G.seen.clear(); G.play = true; guide(0, true); };
+  $("#defrep").onclick = () => guideReport();
+  if (QS.has("guide") && !S.guideOnce) { S.guideOnce = 1; G.play = true; guide(+QS.get("guide") || 0, true); }
+  if (QS.has("informe") && !S.guideOnce) { S.guideOnce = 1; guideReport(); }
   $("#defnotes").onclick = async () => { for (let i = 0; i < it.length; i++) await defNote(i); };
   $("#defclr").onclick = async () => { if (!confirm("¿Quitar estas alertas de la defensa para cargar otras?")) return; await api("/api/defensa", { method: "DELETE" }); S.wfCounts = null; loadDefensa(); };
 }
-async function defNote(i) {
-  const x = S.def.items[i], el = $("#dn-" + i); if (!el) return; el.innerHTML = `<span class="cur"></span>`;
-  try { const t = await streamText("/api/llm/alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ alert_id: x.alert_id, at: "final", short: true }) }, y => { el.innerHTML = "Vigía: " + md(y) + `<span class="cur"></span>`; }); el.innerHTML = "Vigía: " + md(t); }
-  catch (e) { el.textContent = "Vigía no disponible: " + e.message; }
+async function vigNote(el, aid) {
+  if (!el) return; el.innerHTML = `<span class="cur"></span>`;
+  try { const t = await streamText("/api/llm/alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ alert_id: aid, at: "final", short: true }) }, y => { el.innerHTML = "<b>Vigía:</b> " + md(y) + `<span class="cur"></span>`; }); el.innerHTML = "<b>Vigía:</b> " + md(t); }
+  catch (e) { el.innerHTML = `<span class="muted">Vigía no está disponible ahora (${esc(e.message)}). El triaje no depende de él.</span>`; }
 }
-const DefP = {
-  i: 0, on: false,
-  start() { this.on = true; this.go(0); },
-  async go(i, single) {
-    const it = S.def.items; this.i = Math.max(0, Math.min(it.length - 1, i));
-    $$("table.def tbody tr").forEach(tr => tr.classList.toggle("cur", +tr.dataset.i === this.i));
-    const bar = $("#defbar");
-    if (this.on && !single) { bar.innerHTML = `<b>Alerta ${this.i + 1} de ${it.length}</b><span>${esc(it[this.i].original_id)}</span><button class="btn" id="dbprev">Anterior</button><button class="btn solid" id="dbnext">${this.i < it.length - 1 ? "Siguiente (→)" : "Terminar"}</button><button class="btn" id="dbexit">Salir (Esc)</button>`;
-      bar.classList.add("on"); $("#dbprev").onclick = () => this.go(this.i - 1); $("#dbnext").onclick = () => this.i < it.length - 1 ? this.go(this.i + 1) : this.stop(); $("#dbexit").onclick = () => this.stop(); }
-    openAlert(it[this.i].alert_id);
-    if (!$("#dn-" + this.i).textContent) defNote(this.i);
-  },
-  stop() { this.on = false; $("#defbar").classList.remove("on"); closeSheet(); },
-};
-document.addEventListener("keydown", e => { if (!DefP.on || S.view !== "defensa" || ["INPUT", "TEXTAREA"].includes(e.target.tagName)) return; if (e.key === "ArrowRight") DefP.i < S.def.items.length - 1 ? DefP.go(DefP.i + 1) : DefP.stop(); if (e.key === "ArrowLeft") DefP.go(DefP.i - 1); if (e.key === "Escape") DefP.stop(); });
+const defNote = i => vigNote($("#dn-" + i), S.def.items[i].alert_id);
+
+// ------------------------------------------------------------------------------------------- demo guiada de la defensa
+const GST = { ok: ["✓", "Correcto"], warn: ["!", "Sospechoso"], crit: ["✕", "Crítico"], na: ["–", "No aplica"] };
+const SEVS = ["informational", "low", "medium", "high", "critical"];
+const ENTL = { users: "Usuario", hosts: "Equipo", ips: "IP", domains: "Dominio", urls: "URL", files: "Fichero", emails: "Correo", senders: "Remitente", processes: "Proceso", accounts: "Cuenta", buckets: "Bucket", customers: "Cliente" };
+const RMOT = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const G = { items: [], i: 0, play: true, speed: 1, run: 0, seen: new Set() };
+const gw = async (ms, run) => { if (!RMOT) await sleep(ms / G.speed); while (!G.play && run === G.run) await sleep(120); return run === G.run; };
+const gDown = () => { const c = $("#gck"); if (c) c.parentElement.scrollTo({ top: c.parentElement.scrollHeight, behavior: RMOT || SYNC ? "auto" : "smooth" }); };
+const nmin = m => m < 1 ? "<1 min" : `~${Math.round(m)} min`;
+const needsHuman = x => x.escalate || x.verdict === "needs_more_info";
+function entRows(en) {
+  const rows = [];
+  for (const [k, v] of Object.entries(en || {})) {
+    const vals = (Array.isArray(v) ? v : [v]).map(o => typeof o === "object" && o ? (o.upn || o.hostname || o.ip || o.domain || o.url || o.name || o.address || o.id || Object.values(o)[0]) : o).filter(Boolean);
+    if (vals.length) rows.push(`<dt>${esc(ENTL[k] || k)}</dt><dd class="mono">${vals.slice(0, 3).map(esc).join("<br>")}${vals.length > 3 ? `<span class="muted"> y ${vals.length - 3} más</span>` : ""}</dd>`);
+  }
+  return rows.join("");
+}
+function gBar(label) {
+  const n = G.items.length;
+  $("#gdbar").innerHTML = `<b class="gprog">${label}</b><div class="gdots">${G.items.map((x, k) => `<button data-k="${k}" class="${k === G.i && !G.rep ? "on" : ""}" title="Alerta ${k + 1}${G.seen.has(k) ? ": " + esc(x.rule_name) + ", " + SEVW[x.severity] : ""}">${G.seen.has(k) ? sv(x.severity) : `<span>${k + 1}</span>`}</button>`).join("")}</div>
+    <div class="gctl"><button class="btn" data-g="prev" ${G.rep ? "disabled" : ""}>Anterior</button><button class="btn solid" data-g="play" ${G.rep ? "disabled" : ""}>${G.play ? "Pausa" : "Reproducir"}</button><button class="btn" data-g="next">${G.i < n - 1 || G.rep ? "Siguiente" : "Ver el informe"}</button>
+    <button class="btn ghost" data-g="speed">Velocidad ×${G.speed}</button><button class="btn ghost${document.body.classList.contains("gexp") ? " on" : ""}" data-g="exp">Explicaciones</button><button class="btn" data-g="report">Informe</button><button class="btn ghost" data-g="exit">Salir</button></div>`;
+  $$("#gdbar [data-k]").forEach(b => b.onclick = () => guide(+b.dataset.k));
+  $$("#gdbar [data-g]").forEach(b => b.onclick = () => gCmd(b.dataset.g));
+}
+function gCmd(c) {
+  if (c === "prev") return guide(G.rep ? G.items.length - 1 : G.i - 1);
+  if (c === "next") return G.rep ? guide(0) : G.i < G.items.length - 1 ? guide(G.i + 1) : guideReport();
+  if (c === "play") { G.play = !G.play; return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
+  if (c === "speed") { G.speed = G.speed === 1 ? 2 : 1; return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
+  if (c === "exp") { document.body.classList.toggle("gexp"); return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
+  if (c === "report") return guideReport();
+  if (c === "exit") { ++G.run; $("#gdbox").hidden = true; return loadDefensa(); }
+}
+const ckHTML = c => `<div class="gk ${c.state}"><span class="st ${c.state}" aria-hidden="true">${GST[c.state][0]}</span><div><div class="t">${c.n}. ${esc(c.title)} <span class="sw">${GST[c.state][1]}</span>${c.reduces ? ` <span class="tag line">Lo explica</span>` : ""}</div>
+  <div class="g">${esc(c.guide)}</div><div class="l">${esc(c.line)}</div>${c.datum ? `<div class="d">${esc(c.datum)}</div>` : ""}</div></div>`;
+function reviewHTML(x) {
+  const r = x.review;
+  if (r) return `<div class="small"><b>${r.agree ? "✓ La persona coincide con la IA" : "✕ La persona discrepa: " + esc(VERD[r.verdict])}</b>${r.note ? `<div class="muted">${esc(r.note)}</div>` : ""} <button class="btn ghost" data-rv="undo" style="margin-top:6px">Cambiar</button></div>`;
+  return `<div class="small dim" style="margin-bottom:6px">¿Estás de acuerdo con la IA?</div><button class="btn" data-rv="yes">De acuerdo</button> <button class="btn" data-rv="no">No</button>
+    <div class="grno" hidden><select>${Object.entries(VERD).filter(([k]) => k !== x.verdict).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input placeholder="Por qué (opcional)"><button class="btn solid" data-rv="save">Guardar</button></div>`;
+}
+function wireReview(x) {
+  const box = $("#grev"); if (!box) return;
+  const post = async b => { try { x.review = await api("/api/defensa/review", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ alert_id: x.alert_id, ...b }) }); if (!Object.keys(x.review).length) x.review = null; } catch (e) { toast(e.message); } box.innerHTML = reviewHTML(x); wireReview(x); };
+  $$("[data-rv]", box).forEach(b => b.onclick = () => {
+    G.play = false; gBar(`Alerta ${G.i + 1} de ${G.items.length}`);
+    const k = b.dataset.rv;
+    if (k === "yes") post({ agree: true });
+    if (k === "no") $(".grno", box).hidden = false;
+    if (k === "save") post({ agree: false, verdict: $("select", box).value, note: $("input", box).value });
+    if (k === "undo") post({ clear: true });
+  });
+}
+async function guide(i = 0, reload) {
+  if (!G.items.length || reload) { try { G.items = (await api("/api/defensa/demo")).items; } catch (e) { return toast(e.message); } }
+  G.rep = false; G.i = Math.max(0, Math.min(G.items.length - 1, i)); const run = ++G.run, x = G.items[G.i]; G.seen.add(G.i);
+  $("#gdbox").hidden = false; gBar(`Alerta ${G.i + 1} de ${G.items.length}`);
+  const raw = x.raw || {};
+  $("#gdbody").className = "gcols";
+  $("#gdbody").innerHTML = `<section><div class="small muted">Alerta ${x.order} de la defensa · <span class="mono">${esc(x.original_id)}</span></div>
+      <h2 class="gtitle">${esc(x.rule_name)}</h2><div class="small dim">${when(x.created_at)}, regla ${esc(x.rule_id)} de severidad ${SEVW[x.rule_severity].toLowerCase()}</div>
+      <dl class="gent">${entRows(raw.entities)}</dl>
+      <h4>Lo que dice el SIEM</h4><p class="small">${esc(raw.description || raw.title || x.rule_name)}</p>
+      <div id="gsum"></div>
+      <details class="sec"><summary class="small dim" style="cursor:pointer">Ver la alerta tal como llegó</summary><pre class="mono gpre">${esc(JSON.stringify(raw, null, 1))}</pre></details></section>
+    <section><h4>El checklist de un N1, hecho por la IA</h4><div id="gck"></div><div id="gres"></div></section>
+    <section><h4>Lo que consulta la IA</h4><div class="trace" id="gtr"></div><div id="gvig" class="gvig"></div></section>`;
+  const tr = $("#gtr"), per = Math.max(1, Math.ceil(x.trace.length / x.checks.length)); let ti = 0;
+  for (const c of x.checks) {
+    if (!(await gw(550, run))) return;
+    $("#gck").insertAdjacentHTML("beforeend", ckHTML(c));
+    for (let k = 0; k < per && ti < x.trace.length; k++, ti++) tr.insertAdjacentHTML("beforeend", stepHTML(x.trace[ti]));
+    tr.parentElement.scrollTop = tr.parentElement.scrollHeight; gDown();
+  }
+  while (ti < x.trace.length) tr.insertAdjacentHTML("beforeend", stepHTML(x.trace[ti++]));
+  if (!(await gw(350, run))) return;
+  const lv = SEVS.indexOf(x.severity);
+  $("#gres").innerHTML = `<div class="gscale" aria-label="Severidad ${SEVW[x.severity]}">${SEVS.map((v, k) => `<div class="c ${v}" data-k="${k}"><i></i><span>${SEVW[v]}</span></div>`).join("")}</div>
+    <div class="math small" style="margin-top:8px">${mathSteps(x.severity_rationale)}</div>`;
+  gDown();
+  for (let k = 0; k <= lv; k++) { if (!(await gw(130, run))) return; $(`#gres .c[data-k="${k}"]`).classList.add("on"); }
+  if (!(await gw(250, run))) return;
+  const why = x.escalate ? x.escalate_reason : (x.checks.find(c => c.reduces) || {}).line || x.reasoning[0] || x.summary;
+  $("#gres").insertAdjacentHTML("beforeend", `<div class="gverd">${sv(x.severity)}<div><div class="gv">${VERD[x.verdict]} · ${SEVW[x.severity]}</div><div class="small dim">Confianza de la IA ${Math.round(x.confidence * 100)} %: es otra cosa que la gravedad</div><div class="conf"><i style="width:${Math.round(x.confidence * 100)}%"></i></div></div></div>
+    <div class="small gtime">La IA: ${String(x.triage_ms).replace(".", ",")} ms · Un N1 a mano: ${nmin(x.n1_min)} <span class="muted">(estimación)</span></div>
+    <div class="cardx gdec"><div class="gwho">${x.escalate ? `<span class="tag ink">Necesita una persona</span> <span>Sube a ${esc(x.escalate_to)}</span>` : x.verdict === "needs_more_info" ? `<span class="tag ink">Necesita una persona</span> <span>Falta información para decidir</span>` : `<span class="tag">Lo resuelve la IA</span> <span>sin intervención humana</span>`}</div>
+      <p class="small dim">${esc(why)}</p>
+      ${x.actions.length ? `<ul class="gacts">${x.actions.map(a => `<li><i></i><span>${esc(a.label)} <span class="mono">${esc(a.target)}</span>${a.approver ? ` <span class="muted">· aprueba ${esc(a.approver)}</span>` : ""}</span></li>`).join("")}</ul>` : ""}
+      ${x.questions.length ? `<p class="small">Pendiente: ${esc(x.questions[0])}</p>` : ""}
+      <div id="grev" class="grev">${reviewHTML(x)}</div></div>`);
+  wireReview(x); gDown();
+  $("#gsum").innerHTML = `<h4>Lo que ha averiguado la IA</h4><p class="gs"><b>${esc(x.title)}</b>. ${esc(x.summary)}</p>${x.injection ? `<span class="tag line">Intentaba manipular a la IA</span>` : ""}${x.dataset_twin ? `<p class="small muted">Ya estaba en el dataset (${esc(x.dataset_twin.alert_id)}, ${esc(x.dataset_twin.ticket_id)}).</p>` : ""}`;
+  gBar(`Alerta ${G.i + 1} de ${G.items.length}`);
+  vigNote($("#gvig"), x.alert_id);
+  if (SYNC) return;  // capturas: sin avance automático
+  if (!(await gw(12000, run))) return;
+  if (G.i < G.items.length - 1) guide(G.i + 1); else guideReport();
+}
+async function guideReport() {
+  ++G.run; G.rep = true; G.play = false;
+  try { G.items = (await api("/api/defensa/demo")).items; } catch (e) { return toast(e.message); }
+  G.items.forEach((_, k) => G.seen.add(k));
+  $("#gdbox").hidden = false; gBar("Informe de la demo");
+  const it = G.items, n = it.length, cnt = f => it.filter(f).length;
+  const tp = cnt(x => x.verdict === "true_positive"), disc = cnt(x => ["false_positive", "benign_true_positive"].includes(x.verdict)), hum = cnt(needsHuman);
+  const msIA = it.reduce((a, x) => a + x.triage_ms, 0), minN1 = it.reduce((a, x) => a + x.n1_min, 0);
+  const rv = it.filter(x => x.review), agree = rv.filter(x => x.review.agree).length;
+  const cat = v => v === "true_positive" ? 0 : v === "needs_more_info" ? 2 : 1, CAT = ["Incidente", "Descartada", "Falta información"];
+  const mx = [0, 1, 2].map(a => [0, 1, 2].map(b => rv.filter(x => cat(x.verdict) === a && cat(x.review.verdict) === b).length));
+  const rank = [...it].sort((a, b) => SEVS.indexOf(b.severity) - SEVS.indexOf(a.severity) || b.escalate - a.escalate || b.confidence - a.confidence);
+  const bySev = SEVS.slice().reverse().map(v => [v, cnt(x => x.severity === v)]), mxs = Math.max(1, ...bySev.map(b => b[1]));
+  const fps = it.filter(x => ["false_positive", "benign_true_positive"].includes(x.verdict));
+  const need = it.filter(x => needsHuman(x) || (x.review && !x.review.agree));
+  const auto = Math.round((n - hum) / n * 100);
+  $("#gdbody").className = "grep scroll";
+  $("#gdbody").innerHTML = `<div class="grepw">
+    <div style="display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap"><div><h2 class="vt">Informe de la demo</h2><p class="small dim">${n} alertas de la defensa, analizadas por la IA con el mismo motor que el resto del SOC.</p></div>
+      <div class="gnp" style="display:flex;gap:8px"><button class="btn" id="gjson">Exportar JSON</button><button class="btn" id="gpdf">Imprimir o guardar en PDF</button><button class="btn solid" id="gagain">Repetir la demo</button></div></div>
+    <div class="defsum g6"><div><b>${n}</b><span>alertas analizadas</span></div><div class="${tp ? "hot" : ""}"><b>${tp}</b><span>incidentes reales</span></div><div><b>${disc}</b><span>descartadas (falsos positivos y actividad autorizada)</span></div>
+      <div><b>${hum}</b><span>necesitan a una persona</span></div><div><b>${auto} %</b><span>resuelto sin intervención humana</span></div><div><b>${String(Math.round(msIA * 10) / 10).replace(".", ",")} ms</b><span>la IA, frente a ${nmin(minN1)} de un N1 a mano (estimación)</span></div></div>
+    <h3 class="gh">Ranking por gravedad</h3>
+    <table class="def"><thead><tr><th>Severidad</th><th>Alerta</th><th>Veredicto</th><th>Confianza</th><th>Acción</th><th>Decisión</th><th>Revisión humana</th></tr></thead><tbody>
+    ${rank.map(x => `<tr data-k="${it.indexOf(x)}"><td>${sv(x.severity)} ${SEVW[x.severity]}</td><td><b style="font-weight:600">${esc(x.rule_name)}</b><div class="small muted mono">${esc(x.original_id)}</div></td><td>${VERD[x.verdict]}</td><td>${Math.round(x.confidence * 100)} %</td>
+      <td class="small">${esc((x.actions[0] || {}).label ? x.actions[0].label + " " + x.actions[0].target : "Documentar y cerrar")}</td><td>${needsHuman(x) ? `<span class="tag ink">Persona</span>` : `<span class="tag">IA</span>`}</td>
+      <td class="small">${x.review ? (x.review.agree ? "✓ Coincide" : "✕ Discrepa") : `<span class="muted">Sin revisar</span>`}</td></tr>`).join("")}</tbody></table>
+    <div class="g2">
+      <div><h3 class="gh">Cómo se reparten</h3>${bySev.map(([v, c]) => `<div class="gbr">${sv(v)}<span>${SEVW[v]}</span><div><i style="width:${c / mxs * 100}%"></i></div><b>${c}</b></div>`).join("")}</div>
+      <div><h3 class="gh">La IA frente a la persona</h3>${rv.length ? `<table class="gmx"><thead><tr><th></th>${CAT.map(c => `<th>Persona: ${c.toLowerCase()}</th>`).join("")}</tr></thead><tbody>${mx.map((row, a) => `<tr><th>IA: ${CAT[a].toLowerCase()}</th>${row.map((v, b) => `<td class="${v ? (a === b ? "dg" : "off") : ""}">${v}</td>`).join("")}</tr>`).join("")}</tbody></table>
+        <p class="small dim" style="margin-top:8px">${rv.length} de ${n} revisadas: coinciden ${agree}.</p>` : `<p class="small dim">Aún nadie ha revisado ninguna alerta. En cada una, marca «De acuerdo» o «No» para comparar a la IA con el criterio de una persona.</p>`}</div></div>
+    ${fps.length ? `<h3 class="gh">Descartadas sin molestar a nadie</h3><div class="gcards">${fps.map(x => `<div class="cardx" data-k="${it.indexOf(x)}"><div class="small muted">Parecía: ${esc(x.rule_name)}</div><b>${esc(x.title)}</b>
+      <p class="small">Lo descartó: ${esc((x.checks.find(c => c.reduces) || {}).line || x.reasoning[0] || x.summary)}</p><div class="small dim">${VERD[x.verdict]} · tiempo de N1 ahorrado ${nmin(x.n1_min)}</div></div>`).join("")}</div>` : ""}
+    ${need.length ? `<h3 class="gh">Donde hace falta una persona</h3><div class="gcards">${need.map(x => `<div class="cardx ${x.review && !x.review.agree ? "gdisc" : ""}" data-k="${it.indexOf(x)}"><div class="small muted">${sv(x.severity)} ${SEVW[x.severity]} · ${esc(x.rule_name)}</div><b>${esc(x.title)}</b>
+      <p class="small">La IA dice: ${VERD[x.verdict]}. ${needsHuman(x) ? "Por qué necesita una persona: " + esc(x.escalate ? x.escalate_reason : "falta información") : ""}${x.questions.length ? " Pendiente: " + esc(x.questions[0]) : ""}</p>
+      ${x.review && !x.review.agree ? `<p class="small"><b>La persona discrepa:</b> ${VERD[x.review.verdict]}${x.review.note ? ". " + esc(x.review.note) : ""}</p>` : ""}</div>`).join("")}</div>` : ""}
+    <h3 class="gh">Conclusión</h3><p class="gconc">La IA ha analizado las ${n} alertas en ${String(Math.round(msIA * 10) / 10).replace(".", ",")} ms y ha resuelto sola ${n - hum} (${auto} %): ${disc} descartadas con su motivo y ${n - hum - disc} documentadas sin escalar. Ha subido a una persona ${hum}, que es donde la política exige criterio humano: incidentes graves, acciones de contención y casos sin información suficiente.${rv.length ? ` La revisión humana coincide en ${agree} de ${rv.length}.` : ""} En el dataset completo, la misma IA resuelve el 99,2 % sin intervención, por encima del objetivo del 80 %.</p>
+  </div>`;
+  $$("#gdbody [data-k]").forEach(r => r.onclick = () => guide(+r.dataset.k));
+  $("#gagain").onclick = () => { G.seen.clear(); G.play = true; guide(0); };
+  $("#gpdf").onclick = () => window.print();
+  $("#gjson").onclick = () => { const blob = new Blob([JSON.stringify({ generado: new Date().toISOString(), resumen: { alertas: n, incidentes: tp, descartadas: disc, necesitan_persona: hum, pct_sin_humano: auto, ms_ia: msIA, min_n1_estimados: minN1, revisadas: rv.length, coinciden: agree }, alertas: it.map(({ trace, raw, ...x }) => x) }, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "informe_demo_defensa.json"; a.click(); };
+}
+document.addEventListener("keydown", e => {
+  if ($("#gdbox").hidden || S.view !== "defensa" || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+  const k = { ArrowRight: "next", ArrowLeft: "prev", " ": "play", Escape: "exit" }[e.key]; if (!k) return;
+  e.preventDefault(); e.stopPropagation(); gCmd(k);
+}, true);
 
 // ------------------------------------------------------------------------------------------- modo demo
 const Demo = { on: false, i: -1, steps: [], cfg: null, t0: 0, st0: 0, paused: false, notes: true, timer: null, gen: 0 };
@@ -912,7 +1050,7 @@ async function demoDo(d, gen) {
   if (d.type === "report_of") await openIncident(await ticketOf(d.alert));
   if (d.type === "alert") await openAlert(d.alert);
   if (d.type === "tracking") await openTracking(await ticketOf(d.alert));
-  if (d.type === "defensa") { await setView("defensa"); if (S.def && S.def.loaded) DefP.start(); }
+  if (d.type === "defensa") { await setView("defensa"); if (S.def && S.def.loaded) { G.play = true; guide(d.index || 0, true); } }
   if (d.type === "realtime") { await setView("realtime"); await RT.open(); RT.seek(Date.parse(d.from) / 1000); RT.speed = d.speed || 3600; $("#rt-speed").value = String(RT.speed); RT.bps = new Set(d.pause_on || ["escalate"]); RT.renderBps(); if (gen === Demo.gen) RT.play(); }
   if (d.type === "simulate") { await setView("simulator"); simSet([d.alert], d.title || "Simulación", d.mutation); }
   if (d.type === "live") { await setView("live"); const a = (await api("/api/alerts/" + d.alert)).raw_alert; $("#ta").value = JSON.stringify(a, null, 1); await sleep(700); if (gen === Demo.gen) runLive(); }

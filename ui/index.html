@@ -436,11 +436,56 @@ table.log td{padding:8px 10px;border-bottom:1px solid var(--mist);vertical-align
 .defsum .hot{background:var(--ink);color:var(--paper);border-color:var(--ink)}.defsum .hot span{color:#d9d9d9}
 table.def{width:100%;border-collapse:collapse;font-size:13px}
 table.def th{text-align:left;font-weight:600;color:var(--graphite);padding:8px;border-bottom:1px solid var(--ink)}
-table.def td{padding:10px 8px;border-bottom:1px solid var(--fog);vertical-align:top}
+table.def td:first-child{white-space:nowrap}table.def td{padding:10px 8px;border-bottom:1px solid var(--fog);vertical-align:top}
 table.def tr.cur td{background:var(--mist)}table.def tr{cursor:pointer}table.def tr:hover td{background:var(--mist)}
 .defnote{font-size:12.5px;color:var(--graphite);margin-top:6px}
-#defbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--paper);border-radius:10px;padding:10px 16px;display:none;gap:12px;align-items:center;z-index:45;font-size:13px}
-#defbar.on{display:flex}#defbar .btn{border-color:var(--paper);background:var(--ink);color:var(--paper)}#defbar .btn.solid{background:var(--paper);color:var(--ink)}
+
+
+/* ---------- demo guiada */
+#gdbox{position:absolute;inset:0;background:var(--paper);z-index:5;display:grid;grid-template-rows:auto 1fr;min-height:0}#gdbox[hidden]{display:none}
+.gbar{display:flex;align-items:center;gap:14px;padding:10px 24px;border-bottom:1px solid var(--ink);flex-wrap:wrap}
+.gprog{font-stretch:125%;font-weight:700;font-size:15px;min-width:150px}
+.gdots{display:flex;gap:5px;margin-right:auto;flex-wrap:wrap}
+.gdots button{width:28px;height:28px;border:1px solid var(--rule);border-radius:5px;display:grid;place-items:center;font-size:11.5px;color:var(--ash)}
+.gdots button.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);color:var(--ink)}.gdots button:hover{border-color:var(--ink)}
+.gctl{display:flex;gap:6px;flex-wrap:wrap}.gctl .btn.on{background:var(--ink);color:var(--paper)}
+.gcols{display:grid;grid-template-columns:minmax(260px,.95fr) minmax(420px,1.45fr) minmax(300px,1.05fr);min-height:0}
+.gcols>section{overflow:auto;padding:20px 24px 40px;border-right:1px solid var(--rule);min-height:0}.gcols>section:last-child{border-right:0}
+.gcols h4{margin:0 0 10px}
+.gtitle{font-stretch:125%;font-weight:700;font-size:22px;line-height:1.15;margin:6px 0 4px}
+.gent{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:16px 0 18px;font-size:13px}.gent dt{color:var(--graphite)}.gent dd{margin:0;font-size:12.5px;word-break:break-all}
+.gs{font-size:14px;margin:0 0 8px}#gsum{margin-top:16px;animation:stepin .4s var(--ease) both}#gsum:empty{display:none}
+.gpre{white-space:pre-wrap;font-size:11.5px;margin-top:8px;max-height:320px;overflow:auto}
+.gk{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid var(--fog);animation:stepin .35s var(--ease) both}
+.st{width:22px;height:22px;display:grid;place-items:center;border-radius:5px;font-size:12px;font-weight:700;line-height:1}
+.st.crit{background:var(--ink);color:var(--paper)}.st.warn{border:2px solid var(--ink)}.st.ok{border:1px solid var(--rule);color:var(--graphite)}.st.na{border:1px dotted var(--ash);color:var(--ash)}
+.gk .t{font-weight:600;font-size:13.5px}.gk .sw{font-weight:400;font-size:11.5px;color:var(--ash);margin-left:4px}
+.gk .l{font-size:13px;margin-top:2px}.gk .d{font-family:var(--mono);font-size:11.5px;color:var(--ash);margin-top:2px;word-break:break-word}
+.gk .g{display:none;font-size:12px;color:var(--graphite);font-style:italic;margin-top:1px}body.gexp .gk .g{display:block}
+.gk.na .l{color:var(--ash)}
+.gscale{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:18px}
+.gscale .c{display:flex;flex-direction:column;gap:5px}.gscale .c i{height:16px;border:1px solid var(--rule);border-radius:3px;transition:background .25s,border-color .25s}
+.gscale .c span{font-size:11.5px;color:var(--ash)}.gscale .c.on span{color:var(--ink);font-weight:600}
+.gscale .c.on i{border-color:var(--ink)}.gscale .c.on.informational i{border-style:dotted}.gscale .c.on.low i{background:#c9c9c9;border-color:#c9c9c9}
+.gscale .c.on.medium i{background:var(--dots)}.gscale .c.on.high i{box-shadow:inset 0 0 0 3px var(--ink)}.gscale .c.on.critical i{background:var(--ink)}
+.gverd{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;border:1px solid var(--ink);border-radius:10px;margin-top:14px;animation:stepin .4s var(--ease) both}
+.gverd .sv{width:22px;height:22px;margin-top:4px}.gverd .gv{font-stretch:125%;font-weight:700;font-size:20px}.gverd>div{flex:1}.gverd .conf{margin:8px 0 0}
+.gtime{margin:10px 0 0;color:var(--graphite)}
+.gdec{margin-top:14px;animation:stepin .4s var(--ease) both}.gwho{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600;font-size:13.5px}
+.gacts{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px;font-size:13px}.gacts li{display:flex;gap:8px;align-items:flex-start}.gacts i{width:12px;height:12px;border:1px solid var(--ink);border-radius:2px;flex:none;margin-top:3px}
+.grev{margin-top:12px;padding-top:12px;border-top:1px solid var(--fog)}.grno{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.grno select,.grno input{height:30px;border:1px solid var(--rule);border-radius:5px;padding:0 8px;background:var(--paper);color:var(--ink);font:inherit;font-size:12.5px}.grno input{flex:1;min-width:140px}
+.gvig{margin-top:14px;font-size:13px;border-top:1px solid var(--fog);padding-top:12px}.gvig:empty{display:none}
+.grep{padding:24px 26px 80px}.grepw{max-width:1280px}
+.defsum.g6{grid-template-columns:repeat(6,1fr)}
+.gh{font-stretch:125%;font-weight:700;font-size:16px;margin:30px 0 12px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+.gbr{display:grid;grid-template-columns:14px 90px 1fr 28px;gap:10px;align-items:center;font-size:13px;margin:7px 0}.gbr>div{height:12px;background:var(--mist);border-radius:2px}.gbr>div i{display:block;height:100%;background:var(--ink);border-radius:2px}
+table.gmx{border-collapse:collapse;font-size:13px}table.gmx th,table.gmx td{border:1px solid var(--rule);padding:8px 12px;text-align:center;font-weight:500}table.gmx thead th,table.gmx tbody th{font-weight:600;color:var(--graphite);background:var(--mist)}
+table.gmx td.dg{background:var(--ink);color:var(--paper);font-weight:700}table.gmx td.off{box-shadow:inset 0 0 0 2px var(--ink);font-weight:700}
+.gcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}.gcards .cardx{cursor:pointer}.gcards .cardx b{display:block;font-weight:600;margin:4px 0}.gcards .cardx:hover{border-color:var(--ink)}
+.gcards .gdisc{border:2px solid var(--ink)}
+.gconc{font-size:15px;max-width:76ch;line-height:1.55}
+@media print{header,.rail,.gctl,.gnp,#demobar{display:none!important}body{display:block!important;overflow:visible!important}main,.view.on,#gdbox,#gdbody{position:static!important;overflow:visible!important;height:auto!important;display:block!important}.view:not(.on),#defbox{display:none!important}.gbar{border:0}.gcards .cardx,tr{break-inside:avoid}}
 
 /* ---------- demo */
 #demobar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(1040px,92vw);z-index:40;display:none;background:var(--ink);color:var(--paper);border-radius:10px;padding:12px 18px 14px;box-shadow:0 14px 40px rgba(0,0,0,.35)}
@@ -493,7 +538,7 @@ body.sync *{animation:none!important;transition:none!important}
       </div>
     </div>
   </section>
-  <section class="view" id="v-defensa"><div class="scroll" style="padding:22px 26px 80px" id="defbox"></div></section>
+  <section class="view" id="v-defensa"><div class="scroll" style="padding:22px 26px 80px" id="defbox"></div><div id="gdbox" hidden><div class="gbar" id="gdbar"></div><div id="gdbody"></div></div></section>
   <section class="view" id="v-realtime">
     <div class="rt-bar">
       <div class="rt-ctl"><button class="rbtn" id="rt-reset" title="Volver al principio">⏮</button><button class="rbtn big" id="rt-play" title="Reproducir o pausar (espacio)">▶</button><button class="rbtn" id="rt-step" title="Ir a la siguiente alerta y parar">⏭</button>
@@ -543,7 +588,6 @@ body.sync *{animation:none!important;transition:none!important}
 <aside class="sheet" id="sheet"><div class="sheet-h" id="sheeth"></div><div class="sheet-b" id="sheetb"></div></aside>
 <div id="slide"></div>
 <div id="demobar"></div>
-<div id="defbar"></div>
 <script src="app.js"></script>
 </body>
 </html>
