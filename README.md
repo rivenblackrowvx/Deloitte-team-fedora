@@ -22,7 +22,7 @@ Sigue los pasos en orden y no te saltes ninguno. Las versiones están fijadas: m
 | Python | 3.12 (lo instala `uv`, no hace falta tenerlo) |
 | Librerías | las de `requirements.txt` (todas con `==`) |
 | Ollama | 0.40.15 o posterior |
-| Modelo de IA | `qwen2.5:3b` (el que usa la caché de la demo) |
+| Modelo de IA local | `qwen2.5:1.5b` (el modelo por defecto y el de la caché de la demo) |
 
 **Requisitos:** `git`, unos 5 GB libres en disco y un navegador (Chrome, Firefox o Edge). En Windows, PowerShell.
 
@@ -100,14 +100,14 @@ Si sale otra cifra, el dataset no está en el commit `5d75692` o no está en la 
 mkdir -p ~/.local/ollama
 curl -L https://ollama.com/download/ollama-linux-amd64.tar.zst | tar --zstd -x -C ~/.local/ollama
 ~/.local/ollama/bin/ollama serve &        # déjalo corriendo
-~/.local/ollama/bin/ollama pull qwen2.5:3b
+~/.local/ollama/bin/ollama pull qwen2.5:1.5b
 ```
-- **macOS:** instala la app desde https://ollama.com/download, ábrela y ejecuta `ollama pull qwen2.5:3b`.
-- **Windows:** instala desde https://ollama.com/download (se queda en la bandeja del sistema) y, en PowerShell, ejecuta `ollama pull qwen2.5:3b`.
+- **macOS:** instala la app desde https://ollama.com/download, ábrela y ejecuta `ollama pull qwen2.5:1.5b`.
+- **Windows:** instala desde https://ollama.com/download (se queda en la bandeja del sistema) y, en PowerShell, ejecuta `ollama pull qwen2.5:1.5b`.
 
-Comprueba que responde con `curl http://127.0.0.1:11434/api/tags`; en la lista tiene que aparecer `qwen2.5:3b`.
+Comprueba que responde con `curl http://127.0.0.1:11434/api/tags`; en la lista tiene que aparecer `qwen2.5:1.5b`.
 
-Los análisis de Vigía de la demo ya vienen hechos en `out/llm_cache.json` para el modelo `qwen2.5:3b`. Con ese modelo salen al instante. Si usáis otro modelo, hay que regenerarlos (paso 7).
+Los análisis y notas de Vigía de la demo vienen hechos en `out/llm_cache.json` para el modelo `qwen2.5:1.5b`, así que con ese modelo salen al instante. Si usáis otro modelo, hay que regenerarlos (paso 7).
 
 ### 6. Arrancarlo todo y abrir la demo
 ```bash
@@ -118,7 +118,7 @@ cd ~/hackathon/tarvia-soc-ai && ./run.sh
 # Windows (si PowerShell bloquea el script: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned)
 cd $HOME\hackathon\tarvia-soc-ai; .\run.ps1
 ```
-Espera a que salga `Application startup complete` (unos 30 s, porque tría las 11.061 alertas al arrancar). Después abre **http://localhost:8080** y pulsa **«Modo demo»** o la tecla `d`.
+Espera a que salga `Application startup complete` (unos 30 s, porque tría las 11.061 alertas al arrancar). La vista «Tiempo real» necesita unos 20 s más la primera vez, para triar cada alerta en su momento; después queda en caché. Después abre **http://localhost:8080** y pulsa **«Modo demo»** o la tecla `d`.
 
 Arriba a la derecha tienen que verse dos puntos rellenos: «API simulada del SOC» y «Capa LLM».
 
@@ -137,7 +137,15 @@ Con otro modelo, pregenera los análisis de la demo con las mismas variables de 
 ```bash
 OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/python -m soc.llm
 OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/python -m soc.llm --sim
+OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/python -m soc.llm --notes
 ```
+
+### 8. (Opcional) Usar un modelo por API en lugar del local
+Vale cualquier proveedor con un endpoint compatible con `/chat/completions` de OpenAI. La clave solo se pasa por variable de entorno; nunca se guarda en el repositorio.
+```bash
+TARVIA_LLM_MODE=api TARVIA_LLM_API_BASE=https://api.proveedor.com/v1 TARVIA_LLM_API_KEY=… TARVIA_LLM_API_MODEL=nombre-del-modelo ./run.sh
+```
+El modo también se cambia en caliente con `POST /api/llm/config {"mode": "local" | "api"}`.
 
 ### Otros comandos útiles
 ```bash
@@ -148,7 +156,7 @@ En Windows, cambia `../.venv/bin/python` por `..\.venv\Scripts\python.exe`.
 
 ### Problemas frecuentes
 - **«address already in use» (puertos 8000 u 8080):** ya hay otra copia arrancada. Ciérrala, o abre directamente http://localhost:8080.
-- **«Capa LLM» vacía:** Ollama no está arrancado (`ollama serve`) o falta el modelo (`ollama pull qwen2.5:3b`). El resto funciona igual sin él.
+- **«Capa LLM» vacía:** Ollama no está arrancado (`ollama serve`) o falta el modelo (`ollama pull qwen2.5:1.5b`). El resto funciona igual sin él.
 - **«API simulada» vacía:** no se ha arrancado `mock_soc_api.py`. `run.sh` y `run.ps1` lo arrancan solos si el dataset está en `../DTT-UAB-The-Hack`.
 - **El dataset está en otra carpeta:** indícala con `TARVIA_DATA=/ruta/al/DTT-UAB-The-Hack ./run.sh` (en Windows, `$env:TARVIA_DATA="C:\ruta"`).
 - **Has cambiado algo del dataset y los resultados no cambian:** borra `out/cache/` para que vuelva a indexar.
@@ -169,6 +177,7 @@ La trama también marca lo que ninguna regla detectó.
 
 | Vista | Para qué |
 |---|---|
+| Tiempo real | Reproduce los 814.471 logs y las 11.061 alertas en orden cronológico, de 3 días/s a tiempo real. **La IA solo ve el pasado**: cada alerta se tría al llegar, con lo ocurrido hasta ese segundo, y se reevalúa cuando llega evidencia nueva. Se puede pausar en cualquier alerta, ir alerta a alerta, saltar en la línea temporal y parar automáticamente (algo que sube al N2, una crítica, un cambio de criterio, una regla o un usuario). Muestra el caudal de logs por fuente, cómo trabaja la IA cada alerta, su criticidad, los incidentes que se van formando y las notas de Vigía |
 | Panel (dashboard) | KPIs (incluidos los casos que esperan tu aprobación), el embudo animado, «Necesita tu atención», incidentes en el tiempo, veredictos y severidad, y qué hace la IA con cada regla |
 | Seguimiento | Cada caso, fase a fase (recepción, comprensión, contexto, enriquecimiento, correlación, veredicto, decisión, contención, investigación y cierre). Muestra qué se ha comprobado, qué falta y si espera a una persona o sigue solo. Al abrir un caso, cada fase con sus comprobaciones, las aprobaciones pendientes y Vigía |
 | Simulador | Ataques reales y ruido de la base de datos, búsqueda por regla o texto, y variaciones «¿y si…?» (origen desde Tor, sin cambio aprobado, bloqueado, texto que manipula a la IA, sin evidencias). Para cada caso: criterios, indicadores, recomendaciones, priorización y comparación con la decisión del analista. «Validar» calcula el acierto y la matriz de confusión frente a los casos revisados (`soc/labels.json`) y a las decisiones que guardan los analistas |
@@ -187,10 +196,11 @@ Analiza cada caso, redacta para el N2, explica las simulaciones y responde pregu
 - El veredicto lo fija el motor auditable. Vigía puede discrepar y argumentarlo, y entonces el caso queda para una persona.
 
 ```bash
-ollama pull qwen2.5:3b          # portátil sin GPU (unos 3-4 tokens/s en un i5): usar la caché
+ollama pull qwen2.5:1.5b        # por defecto: ligero (unos 14 s por nota en un i5 sin GPU); la demo usa la caché
 ollama pull qwen2.5:7b          # portátil con GPU (RTX 3070 6 GB): mucho más rápido y mejor redacción
 python -m soc.llm               # pregenera los análisis de los casos escalados (para la demo)
 python -m soc.llm --sim         # pregenera las explicaciones de los pasos «simulate» del guion
+python -m soc.llm --notes       # pregenera las notas breves de las alertas escaladas en la reproducción
 OLLAMA_HOST=http://192.168.x.x:11434 TARVIA_LLM_MODEL=qwen2.5:7b ./run.sh   # usar la GPU de otro portátil de la red
 ```
 En el equipo con GPU hay que arrancar Ollama escuchando en la red: `OLLAMA_HOST=0.0.0.0 ollama serve`.
@@ -243,6 +253,7 @@ alerta ─► investigador de su regla (runbook en código) ─► veredicto + e
 4. **Respuesta**: plan de contención con aprobador e impacto de negocio, ejecutado en la API simulada solo con aprobación.
 
 ## Honestidad: lo que no resuelve
+- **Tiempo real:** al llegar, la IA solo usa lo ocurrido hasta ese segundo. Hay dos excepciones, porque son conocimiento de base: las estadísticas de la flota (prevalencia de dominios y binarios) y el calendario de cambios. 57 alertas cambian de veredicto o severidad al llegar evidencia nueva; se marcan como «reevaluada».
 - **El ERP no está en los logs**: no podemos saber si llegó a cambiarse el IBAN del fraude BEC ni si se pagó. Queda como pregunta abierta.
 - **Criterios afinados con este dataset**. Algunos patrones de ruido (dominios de telemetría, servicios de reputación DNS, el script de SCCM) se reconocen por prevalencia y firma, que es genérico. Aun así, en otro entorno habría que recalibrar umbrales y listas.
 - **Reglas desconocidas**: no se cierran nunca a ciegas. Se enriquecen y quedan en `needs_more_info` para un humano.

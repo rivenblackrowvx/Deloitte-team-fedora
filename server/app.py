@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 
-from soc import engine, pipeline, correlate as CO, investigate as INV, llm, workflow as WF, simulate as SIM  # noqa: E402
+from soc import engine, pipeline, correlate as CO, investigate as INV, llm, workflow as WF, simulate as SIM, replay as RP  # noqa: E402
 from soc import timeutil as T  # noqa: E402
 from soc.data import Dataset  # noqa: E402
 from soc.tools import Toolkit  # noqa: E402
@@ -30,6 +30,8 @@ ACTIONS_LOG = os.path.join(OUT, "actions_log.jsonl")
 DECISIONS_LOG = os.path.join(OUT, "human_decisions.jsonl")
 
 app = FastAPI(title="Tarvia SOC · Triaje N1 con IA", version="1.0")
+from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
+app.add_middleware(GZipMiddleware, minimum_size=2048)
 S = {"ds": None, "results": {}, "tickets": [], "by_ticket": {}, "reports": {}, "metrics": {}, "live": {}, "lock": threading.Lock()}
 
 
@@ -38,6 +40,8 @@ def _load():
     results, tickets, reports, metrics = pipeline.run(ds, verbose=False, write=True)
     S.update(ds=ds, results=results, tickets=tickets, by_ticket={t["ticket_id"]: t for t in tickets},
              reports={r["ticket_id"]: r for r in reports}, metrics=metrics)
+    S["replay"] = RP.Replay(ds, results, tickets)
+    S["replay"].start()  # en segundo plano: la web funciona mientras se prepara
     # acciones ya ejecutadas en sesiones anteriores
     if os.path.exists(ACTIONS_LOG):
         for l in open(ACTIONS_LOG, encoding="utf-8"):
@@ -368,6 +372,81 @@ def llm_sim(body: dict = Body(...)):
         raise HTTPException(503, llm.available()["reason"])
     ctx = llm.sim_context(item)
     return _stream_text(llm.stream([{"role": "system", "content": llm.SYSTEM}, {"role": "user", "content": ctx + "\n\n" + llm.SIM_PROMPT}]), key, save=True)
+
+
+@app.get("/api/llm/config")
+def llm_config():
+    return llm.config()
+
+
+@app.post("/api/llm/config")
+def llm_config_set(body: dict = Body(...)):
+    _STATUS.pop("llm", None)
+    return llm.configure(body.get("mode"), body.get("model"))
+
+
+def _alert_item(aid, at):
+    ds = S["ds"]
+    a = ds.alerts.get(aid)
+    if not a:
+        raise HTTPException(404)
+    if at == "final":
+        r = S["results"][aid]
+    else:
+        r = RP.triage_at(ds, a, T.parse(a["created_at"]))
+    return r
+
+
+@app.post("/api/llm/alert")
+def llm_alert(body: dict = Body(...)):
+    aid, at, short = body["alert_id"], body.get("at", "arrival"), bool(body.get("short"))
+    key = f"alert|{aid}|{at}|{'short' if short else 'full'}"
+    c = llm.cached(key)
+    if c:
+        def replay():
+            for i in range(0, len(c["text"]), 24):
+                yield c["text"][i:i + 24]
+        return StreamingResponse(replay(), media_type="text/plain; charset=utf-8", headers={"X-Cached": c["at"]})
+    if not _cached_status("llm", llm.available)["available"]:
+        raise HTTPException(503, llm.available()["reason"])
+    r = _alert_item(aid, at)
+    item = {"alert_id": aid, "rule_id": r["rule_id"], "title": r["title"], "verdict": r["verdict"], "confidence": r["confidence"], "severity": r["severity"],
+            "escalate": r["escalation"]["escalate"], "summary": r["summary"], "explain": SIM.explain(r), "comparison": None,
+            "mutation": "" if at == "final" else "triaje en el momento de llegada (solo con lo ocurrido hasta entonces)"}
+    if short:
+        msgs = [{"role": "system", "content": llm.SYSTEM}, {"role": "user", "content": llm.note_context(item) + "\n\n" + llm.ALERT_NOTE}]
+    else:
+        msgs = [{"role": "system", "content": llm.SYSTEM}, {"role": "user", "content": llm.sim_context(item) + "\n\n" + llm.SIM_PROMPT}]
+    return _stream_text(llm.stream(msgs, num_predict=150 if short else None), key, save=True)
+
+
+# ------------------------------------------------------------------------------------------- reproducción en tiempo real
+@app.get("/api/replay/status")
+def replay_status():
+    rp = S.get("replay")
+    return rp.status() if rp else {"ready": False, "progress": 0}
+
+
+@app.get("/api/replay/timeline")
+def replay_timeline():
+    rp = S.get("replay")
+    if not rp or not rp.ready:
+        raise HTTPException(409, "La reproducción todavía se está preparando")
+    return rp.data
+
+
+@app.get("/api/replay/events")
+def replay_events(t0: int, t1: int, limit: int = 40):
+    rp = S.get("replay")
+    if not rp:
+        raise HTTPException(409)
+    return rp.events(t0, min(t1, t0 + 7 * 86400), min(limit, 200))
+
+
+@app.get("/api/replay/alert/{aid}")
+def replay_alert(aid: str, at: str = "arrival"):
+    r = _alert_item(aid, at)
+    return {**r, "raw_alert": S["ds"].alerts.get(aid), "final": {k: S["results"][aid][k] for k in ("verdict", "severity", "title", "confidence")} | {"escalate": S["results"][aid]["escalation"]["escalate"]}}
 
 
 # ------------------------------------------------------------------------------------------- seguimiento

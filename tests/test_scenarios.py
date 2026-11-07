@@ -77,6 +77,15 @@ def main():
         ok = sum(1 for r in rs if r["verdict"] in (FP, BTP) or tk_of[r["alert_id"]] not in esc)
         if ok / len(rs) < minfrac:
             fails.append(f"{rule}: solo {ok}/{len(rs)} del ruido cerrado")
+    # Tiempo real: la IA solo ve el pasado. El adjunto de Marta, al llegar, aún no se ha ejecutado (media);
+    # con todo el periodo, ya consta la ejecución (alta y escalado).
+    from soc import replay
+    from soc import timeutil as TU
+    al = ds.alerts["ALR-20261009-011790"]
+    arr = replay.triage_at(ds, al, TU.parse(al["created_at"]))
+    fin = results["ALR-20261009-011790"]
+    if not (arr["severity"] == "medium" and not arr["escalation"]["escalate"] and fin["severity"] == "high" and fin["escalation"]["escalate"]):
+        fails.append(f"tiempo real: el adjunto de Marta debería ser medium al llegar y high escalado al final ({arr['severity']} → {fin['severity']})")
     h = metrics["headline"]
     print(f"{len(EXPECTED)} veredictos, {len(SAME_TICKET)} agrupaciones y {len(BY_RULE_NOISE)} reglas de ruido comprobadas · "
           f"{h['alertas']} alertas → {h['tickets']} tickets ({h['tickets_escalados']} escalados) en {h['segundos_total']} s")

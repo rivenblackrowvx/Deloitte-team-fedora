@@ -8,7 +8,7 @@ PY="${PYTHON:-$HERE/../.venv/bin}"
 OLLAMA_BIN="$(command -v ollama || echo "$HOME/.local/ollama/bin/ollama")"
 if [ -z "$OLLAMA_HOST" ] && [ -x "$OLLAMA_BIN" ] && ! curl -s -m 1 http://127.0.0.1:11434/api/tags >/dev/null; then
   "$OLLAMA_BIN" serve >/tmp/tarvia-ollama.log 2>&1 &
-  echo "IA local: Ollama arrancado (modelo ${TARVIA_LLM_MODEL:-qwen2.5:3b})"
+  echo "IA local: Ollama arrancado (modelo ${TARVIA_LLM_MODEL:-qwen2.5:1.5b})"
 fi
 if ! curl -s -m 1 http://127.0.0.1:8000/containment/log >/dev/null; then
   ( cd "$DATA/06_herramientas" && "$PY/uvicorn" mock_soc_api:app --port 8000 --log-level warning ) &

@@ -206,6 +206,9 @@ class Toolkit:
 
     def alerts_for(self, key: str, t0=None, t1=None, exclude=None, quiet=False):
         tt = time.perf_counter()
+        now = getattr(self.ds, "now", None)  # en la reproducción, las alertas futuras aún no existen
+        if now is not None and (t1 is None or t1 > now):
+            t1 = now
         ids = self.ds.alert_idx.get(key, [])
         out = []
         for aid in ids:

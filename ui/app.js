@@ -33,6 +33,7 @@ function setView(v) {
   if (v === "investigation") return loadIncidents();
   if (v === "live") return loadLive();
   if (v === "tracking") return loadTracking();
+  if (v === "realtime") return RT.open();
   if (v === "simulator") return loadSimulator();
   if (v === "actions") return loadLog();
 }
@@ -634,6 +635,181 @@ async function simValidate(sample) {
     <section class="sec"><h4>Casos</h4><table class="log"><thead><tr><th>Alerta</th><th>IA</th><th>Analista</th><th></th></tr></thead><tbody>${r.results.filter(x => x.comparison).map(x => `<tr><td class="mono">${esc(x.alert_id)}</td><td>${VERD[x.verdict]}, ${SEVW[x.severity]}${x.escalate ? ", escala" : ""}</td><td>${VERD[x.comparison.expected.verdict]}${x.comparison.expected.severity ? ", " + SEVW[x.comparison.expected.severity] : ""}${x.comparison.expected.escalate ? ", escala" : ""}</td><td>${x.comparison.agree ? "Coincide" : "<b>Distinto</b>"}</td></tr>`).join("")}</tbody></table></section>`;
 }
 
+
+// ------------------------------------------------------------------------------------------- tiempo real
+const RT = {
+  d: null, now: 0, playing: false, speed: 259200, ai: 0, ci: 0, last: 0, raf: 0, lastFetch: 0, fetching: false,
+  st: null, bps: new Set(["escalate"]), vigQ: [], vigBusy: false, sel: null,
+  async open() {
+    $("#rt-speed").value = String(this.speed);
+    if (!this.d) {
+      for (;;) { const s = await api("/api/replay/status"); if (s.ready) break; if (s.error) { $("#rt-day").textContent = "Error: " + s.error; return; }
+        $("#rt-day").textContent = `Preparando la reproducción: la IA tría cada alerta en su momento… ${Math.round(100 * s.progress)} %`; await sleep(800); }
+      this.d = await api("/api/replay/timeline"); this.prep(); this.reset();
+      $("#rt-play").onclick = () => this.toggle(); $("#rt-step").onclick = () => this.step(); $("#rt-reset").onclick = () => { this.pause(); this.reset(); };
+      $("#rt-speed").onchange = e => { this.speed = +e.target.value; this.tickerHint(); };
+      $("#rt-scrub").onclick = e => { const r = $("#rt-scrub").getBoundingClientRect(); this.seek(this.d.tmin + (e.clientX - r.left) / r.width * (this.d.tmax - this.d.tmin)); };
+      window.addEventListener("resize", () => { if (S.view === "realtime") this.drawScrub(); });
+      this.renderBps();
+    }
+    const st = await llmStatus(); $("#rt-llm").textContent = st.available ? st.model + (st.mode === "api" ? " (API)" : " en Ollama") : "IA generativa apagada";
+    this.drawScrub(); this.render(true);
+  },
+  prep() {
+    const d = this.d; d.alerts.sort((a, b) => a.t - b.t);
+    this.changes = d.alerts.filter(a => a.c).map(a => ({ t: a.c.t, a })).sort((x, y) => x.t - y.t);
+    this.prefix = {}; for (const [src, arr] of Object.entries(d.buckets)) { const p = new Array(arr.length + 1); p[0] = 0; for (let i = 0; i < arr.length; i++) p[i + 1] = p[i] + arr[i]; this.prefix[src] = p; }
+    // escala robusta por fuente: el 30º tramo más alto (evita que un pico aislado aplane la barra)
+    this.srcMax = {}; for (const [src, arr] of Object.entries(d.buckets)) { const so = [...arr].sort((x, y) => y - x); this.srcMax[src] = Math.max(1, so[Math.min(29, so.length - 1)]); }
+  },
+  reset() { this.seek(this.d.tmin, true); $("#rt-feed").innerHTML = `<div class="empty">Pulsa ▶ para que empiecen a llegar los logs y las alertas en orden cronológico. La IA tría cada alerta solo con lo ocurrido hasta ese segundo.</div>`; $("#rt-tick").innerHTML = ""; $("#rt-vigout").innerHTML = ""; },
+  newState() { return { cur: {}, tk: {}, recv: 0, auto: 0, agg: 0 }; },
+  seek(t, silent) {
+    // Reconstruye el estado hasta t sin animar (saltar en la línea temporal)
+    this.st = this.newState(); this.ai = 0; this.ci = 0; this.now = Math.max(this.d.tmin, Math.min(this.d.tmax, t));
+    this.advance(this.now, true); if (!silent) { $("#rt-feed").innerHTML = ""; this.feedHint(); } this.render(true);
+  },
+  toggle() { this.playing ? this.pause() : this.play(); },
+  play() { if (this.now >= this.d.tmax) this.reset(); this.playing = true; $("#rt-play").textContent = "❚❚"; this.last = performance.now(); this.loop(); this.tickerHint(); closeSheet(); },
+  pause() { this.playing = false; $("#rt-play").textContent = "▶"; cancelAnimationFrame(this.raf); },
+  step() { this.pause(); const n = this.d.alerts[this.ai]; if (!n) return; this.advance(n.t, false, true); this.now = n.t; this.render(); this.openAlert(n.id); },
+  loop() {
+    const f = t => { if (!this.playing) return; const dt = Math.min(0.25, (t - this.last) / 1000); this.last = t;
+      const target = Math.min(this.d.tmax, this.now + this.speed * dt); const stop = this.advance(target);
+      if (stop) { this.pause(); this.render(); this.openAlert(stop.id); return; }
+      this.now = target; this.render(); if (this.now >= this.d.tmax) { this.pause(); toast("Fin del periodo: revisión final hecha con todo lo ocurrido"); return; }
+      if (this.speed <= 600) this.fetchTicker(); this.raf = requestAnimationFrame(f); };
+    this.raf = requestAnimationFrame(f);
+  },
+  stateOf(a, t) { return a.c && t >= a.c.t ? { v: a.c.f[0], s: a.c.f[1], e: a.c.f[2], title: a.c.ft, changed: true } : { v: a.a[0], s: a.a[1], e: a.a[2], title: a.at, changed: false }; },
+  advance(target, silent, forceOne) {
+    // Procesa llegadas y reevaluaciones hasta target. Devuelve la alerta en la que hay que parar (si hay).
+    const d = this.d, st = this.st, fast = this.speed >= 43200;
+    let budget = silent ? Infinity : 400;
+    while (this.ai < d.alerts.length && d.alerts[this.ai].t <= target && budget-- > 0) {
+      const a = d.alerts[this.ai++], s0 = this.stateOf(a, a.t);
+      st.cur[a.id] = s0; st.recv++; if (!s0.e && d.ver[s0.v] !== "needs_more_info") st.auto++;
+      const tk = st.tk[a.tk] = st.tk[a.tk] || { n: 0, sev: 0, esc: 0, hist: [], first: a.t };
+      tk.n++; if (s0.s > tk.sev || !tk.title) { if (s0.s > tk.sev) tk.hist.push([a.t, s0.s]); tk.sev = Math.max(tk.sev, s0.s); tk.title = s0.title; } if (s0.e) tk.esc = 1; tk.last = a.t;
+      if (!silent) {
+        const notable = s0.e || s0.s >= 2 || d.ver[s0.v] === "needs_more_info";
+        if (!fast || notable) this.card(a, s0); else { st.agg++; }
+        if (s0.s >= 3 && $("#rt-vigon").checked && this.speed <= 3600) this.vig(a.id);
+        if (this.hit(a, s0) || forceOne) { this.now = a.t; return a; }
+      }
+    }
+    while (this.ci < this.changes.length && this.changes[this.ci].t <= target) {
+      const { a } = this.changes[this.ci++]; if (!st.cur[a.id]) continue; const prev = st.cur[a.id], nx = this.stateOf(a, a.c.t);
+      st.cur[a.id] = nx; if (!prev.e && d.ver[prev.v] !== "needs_more_info") st.auto--; if (!nx.e && d.ver[nx.v] !== "needs_more_info") st.auto++;
+      const tk = st.tk[a.tk]; if (tk && nx.s >= tk.sev) { if (nx.s > tk.sev) tk.hist.push([a.c.t, nx.s]); tk.sev = nx.s; tk.title = nx.title; } if (tk && nx.e) tk.esc = 1;
+      if (!silent) { this.recard(a, prev, nx); if (this.bps.has("change")) { this.now = a.c.t; return a; } }
+    }
+    return null;
+  },
+  hit(a, s0) {
+    const b = this.bps, d = this.d;
+    if (b.has("critical") && s0.s === 4) return true;
+    if (b.has("high") && s0.s >= 3) return true;
+    if (b.has("escalate") && s0.e) return true;
+    if (this.bpRule && a.rule === this.bpRule) return true;
+    if (this.bpText && (a.id + " " + s0.title).toLowerCase().includes(this.bpText)) return true;
+    return false;
+  },
+  card(a, s0) {
+    const d = this.d, feed = $("#rt-feed"); const emp = $(".empty", feed); if (emp) emp.remove();
+    const tk = d.tickets[a.tk] || {}; const ai = !s0.e;
+    feed.insertAdjacentHTML("afterbegin", `<div class="card ${ai ? "ai" : ""}" data-id="${a.id}">${sv(d.sev[s0.s])}<div><div class="ct">${esc(s0.title)}</div>
+      <div class="cm">${fmtHour.format(new Date(a.t * 1000))} · ${esc(d.catalog[a.rule] || a.rule)} · ${esc(tk.id || "")}</div><div class="pipe">${PH_SHORT.map(() => "<i></i>").join("")}</div></div>
+      <div class="cv"><b>${VERD[d.ver[s0.v]]}</b>${SEVW[d.sev[s0.s]]}${s0.e ? `<br><span class="tag ink">N2</span>` : ""}</div></div>`);
+    const el = feed.firstElementChild; el.onclick = () => this.openAlert(a.id);
+    const ps = $$(".pipe i", el); const step = this.speed <= 600 ? 70 : 12; ps.forEach((p, i) => setTimeout(() => p.classList.add("on"), i * step));
+    while (feed.children.length > 90) feed.lastElementChild.remove();
+  },
+  recard(a, prev, nx) {
+    const d = this.d; const el = $(`#rt-feed .card[data-id="${a.id}"]`);
+    const txt = `Reevaluada (${esc(a.c.why)}): ${VERD[d.ver[prev.v]]} ${SEVW[d.sev[prev.s]].toLowerCase()} → ${VERD[d.ver[nx.v]]} ${SEVW[d.sev[nx.s]].toLowerCase()}`;
+    if (el) { el.classList.add("chg"); $(".ct", el).textContent = nx.title; $(".cv", el).innerHTML = `<b>${VERD[d.ver[nx.v]]}</b>${SEVW[d.sev[nx.s]]}${nx.e ? `<br><span class="tag ink">N2</span>` : ""}`; $(".cm", el).insertAdjacentHTML("afterend", `<div class="re">${txt}</div>`); }
+    else if (this.speed < 43200) { this.card(a, nx); const c = $("#rt-feed .card"); c.classList.add("chg"); $(".cm", c).insertAdjacentHTML("afterend", `<div class="re">${txt}</div>`); }
+  },
+  feedHint() { const f = $("#rt-feed"); if (!f.children.length) f.innerHTML = `<div class="agg">Estado reconstruido hasta ${when(new Date(this.now * 1000).toISOString())}. Pulsa ▶ para seguir.</div>`; },
+  tickerHint() { if (this.speed > 600) $("#rt-tick").innerHTML = `<div class="muted">A esta velocidad pasan miles de eventos por segundo: se muestra el caudal. Baja a 10 min/s o menos para ver cada evento.</div>`; },
+  async fetchTicker() {
+    if (this.fetching || performance.now() - this.lastFetch < 450) return; this.fetching = true; this.lastFetch = performance.now();
+    const t1 = Math.floor(this.now), t0 = this.lastT || t1 - 60; this.lastT = t1;
+    try { const r = await api(`/api/replay/events?t0=${t0}&t1=${t1}&limit=${this.speed <= 60 ? 14 : 8}`); const box = $("#rt-tick"); if ($(".muted", box)) box.innerHTML = "";
+      for (const e of r.items) box.insertAdjacentHTML("afterbegin", `<div title="${esc(e.d)}"><b>${fmtHour.format(new Date(e.t))}</b>${esc(e.src)} · ${esc(e.d)}</div>`);
+      while (box.children.length > 60) box.lastElementChild.remove(); } catch (e) { }
+    this.fetching = false;
+  },
+  render(full) {
+    const d = this.d, st = this.st; if (!d) return;
+    const dtt = new Date(this.now * 1000);
+    $("#rt-clock").textContent = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(dtt);
+    $("#rt-day").textContent = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long" }).format(dtt) + (this.playing ? ` · ${$("#rt-speed").selectedOptions[0].textContent}` : " · en pausa");
+    $("#rt-cursor").style.left = ((this.now - d.tmin) / (d.tmax - d.tmin) * 100).toFixed(3) + "%";
+    // caudal por fuente (eventos en la última hora simulada)
+    const b = Math.floor((this.now - d.tmin) / d.bucket_s), w = 6; let tot = 0;
+    const rows = Object.keys(d.buckets).map(src => { const p = this.prefix[src]; const bi = Math.max(0, Math.min(p.length - 1, b + 1)); const win = p[bi] - p[Math.max(0, bi - w)]; tot += p[bi]; return [src, win, p[bi]]; }).sort((x, y) => y[2] - x[2]);
+    $("#rt-srcs").innerHTML = rows.map(([src, win, cum]) => `<div class="src"><span>${src.replace("_events", "").replace("_", " ")}</span><div class="meter"><i style="width:${Math.min(100, 100 * win / (this.srcMax[src] * w)).toFixed(1)}%"></i></div><span class="n">${nf(cum)}</span></div>`).join("");
+    $("#rt-ev").textContent = `${nf(tot)} eventos`;
+    const tks = Object.entries(st.tk), escN = tks.filter(([, t]) => t.esc).length;
+    const nmi = Object.values(st.cur).filter(c => d.ver[c.v] === "needs_more_info").length;
+    $("#rt-now").innerHTML = `<div><b>${nf(st.recv)}</b><span>alertas recibidas</span></div><div><b>${nf(st.auto)}</b><span>resueltas por la IA</span></div><div class="${escN ? "hot" : ""}"><b>${escN}</b><span>incidentes en el N2</span></div><div><b>${nmi}</b><span>a la espera de más información</span></div>`;
+    $("#rt-agg").textContent = st.agg ? `${nf(st.agg)} alertas de ruido resueltas sin mostrarlas una a una` : "";
+    const inc = tks.filter(([i, t]) => d.tickets[i] && (t.esc || d.tickets[i].kind === "incident")).sort((x, y) => y[1].esc - x[1].esc || y[1].sev - x[1].sev || y[1].last - x[1].last).slice(0, 14);
+    $("#rt-inc").innerHTML = inc.map(([i, t]) => { const tk = d.tickets[i]; const span = Math.max(1, (this.now - t.first)); const pts = [[t.first, t.hist.length ? t.hist[0][1] : t.sev], ...t.hist, [this.now, t.sev]];
+      const path = pts.map(([x, y], k) => `${k ? "L" : "M"}${(66 * (x - t.first) / span + 2).toFixed(1)},${(16 - y * 3.4).toFixed(1)}`).join(" ");
+      return `<div class="inc" data-t="${tk.id}">${sv(d.sev[t.sev])}<div><div style="font-weight:${t.esc ? 650 : 400}">${esc(t.title || tk.title)}</div><div class="small muted">${t.n} alerta${t.n > 1 ? "s" : ""} hasta ahora${t.esc ? " · en el N2" : ""}</div></div><svg viewBox="0 0 70 18"><path d="${path}" fill="none" stroke="#000" stroke-width="1.5"/></svg></div>`; }).join("") || `<div class="small muted" style="padding:10px 0">Aún no hay incidentes.</div>`;
+    $$("#rt-inc .inc").forEach(x => x.onclick = () => { this.pause(); openIncident(x.dataset.t); });
+  },
+  drawScrub() {
+    const d = this.d; if (!d) return; const cv = $("#rt-canvas"), r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    cv.width = r.width * dpr; cv.height = r.height * dpr; const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height);
+    const W = r.width, H = r.height, span = d.tmax - d.tmin, x = t => (t - d.tmin) / span * W;
+    for (let t = Math.floor(d.tmin / 86400) * 86400 - 7200; t < d.tmax; t += 86400) { const wd = wdMadrid.format(new Date((t + 43200) * 1000));
+      if (wd === "Sat" || wd === "Sun") { c.fillStyle = "#f1f1f1"; c.fillRect(x(t), 0, 86400 / span * W, H); }
+      if (wd === "Mon") { c.fillStyle = "#8a8a8a"; c.font = "10px Archivo, system-ui"; c.fillText(fmtDay.format(new Date((t + 43200) * 1000)), x(t) + 3, H - 2); } }
+    const bins = new Array(Math.ceil(W)).fill(0); d.alerts.forEach(a => bins[Math.min(bins.length - 1, Math.floor(x(a.t)))]++); const mx = Math.max(...bins);
+    c.fillStyle = "#bdbdbd"; bins.forEach((v, i) => { if (v) { const h = 3 + (H - 18) * Math.sqrt(v / mx); c.fillRect(i, H - 12 - h, 1, h); } });
+    c.fillStyle = "#000"; d.alerts.forEach(a => { if (a.a[2] || (a.c && a.c.f[2])) c.fillRect(x(a.t) - 1, 2, 2, 9); });
+  },
+  renderBps() {
+    const opts = [["escalate", "Algo que sube al N2"], ["critical", "Una crítica"], ["high", "Alta o crítica"], ["change", "Un cambio de criterio"]];
+    $("#rt-bps").innerHTML = opts.map(([k, l]) => `<button class="chip ${this.bps.has(k) ? "on" : ""}" data-bp="${k}">${l}</button>`).join("") +
+      `<select id="rt-bprule" class="chip"><option value="">Regla…</option>${Object.entries(this.d.catalog).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select><input id="rt-bptxt" class="chip" placeholder="Usuario, equipo…" style="width:130px">`;
+    $$("#rt-bps [data-bp]").forEach(b => b.onclick = () => { const k = b.dataset.bp; this.bps.has(k) ? this.bps.delete(k) : this.bps.add(k); b.classList.toggle("on"); });
+    $("#rt-bprule").onchange = e => { this.bpRule = e.target.value; e.target.classList.toggle("on", !!e.target.value); };
+    $("#rt-bptxt").oninput = e => { this.bpText = e.target.value.trim().toLowerCase(); e.target.classList.toggle("on", !!this.bpText); };
+  },
+  async openAlert(id) {
+    $$("#rt-feed .card").forEach(c => c.classList.toggle("sel", c.dataset.id === id));
+    const r = await api(`/api/replay/alert/${id}?at=arrival`); const f = r.final;
+    const differs = f.verdict !== r.verdict || f.severity !== r.severity || f.escalate !== r.escalation.escalate;
+    $("#sheeth").innerHTML = `<div><div class="d-top">${sv(r.severity)}<span class="sevword">${VERD[r.verdict]}, severidad ${SEVW[r.severity].toLowerCase()}</span><span class="mono muted">${r.alert_id}</span><span class="muted">${r.rule_id}, ${r.triage_ms} ms</span></div>
+      <h2 class="d-title" style="font-size:19px;margin:8px 0 0">${esc(r.title)}</h2><div class="small dim" style="margin-top:4px">Lo que sabía la IA al llegar la alerta, el ${when(r.created_at)}. Nada posterior.</div></div><button class="btn" id="shclose">Cerrar</button>`;
+    $("#shclose").onclick = closeSheet;
+    $("#sheetb").innerHTML = `${differs ? `<div class="inj" style="margin-bottom:14px"><b>↻</b><div>Con lo que pasó después, la IA reevaluó este caso: <b>${VERD[f.verdict]}, ${SEVW[f.severity].toLowerCase()}${f.escalate ? ", sube al N2" : ""}</b>. ${esc(f.title)}</div></div>` : ""}
+      <p class="summary" style="margin-bottom:14px">${esc(r.summary)}</p>
+      <div class="decide" style="grid-template-columns:1fr 1fr"><div class="ai"><h4>Criticidad que da la IA</h4><div class="vbig">${SEVW[r.severity]}</div><div class="math">${mathSteps(r.severity_rationale)}</div><div class="esc">${r.escalation.escalate ? `<b>Sube a ${esc(r.escalation.to)}.</b> ${esc(r.escalation.reason)}` : "<b>No necesita a nadie.</b>"}</div></div>
+        <div class="hu"><h4>Vigía</h4><div class="vigout" id="rtvig"><button class="btn solid" id="rtvigbtn">Analizar esta alerta</button></div></div></div>
+      <h4>Cómo la ha trabajado la IA por detrás</h4><div class="trace" id="rttrace"></div>
+      <section class="sec" style="margin-top:16px"><h4>Hallazgos</h4>${r.findings.map(e => `<div class="ev ${e.kind}"><i></i><div><span class="mono">${esc(e.source)} ${esc(e.event_id)}</span>${esc(e.finding)}</div></div>`).join("") || `<span class="muted small">Ninguno</span>`}</section>`;
+    $("#sheet").classList.add("open");
+    $("#rtvigbtn").onclick = async () => { const out = $("#rtvig"); out.innerHTML = `<span class="cur"></span>`;
+      try { const t = await streamText("/api/llm/alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ alert_id: id, at: "arrival" }) }, x => { out.innerHTML = md(x) + `<span class="cur"></span>`; }); out.innerHTML = md(t); } catch (e) { out.innerHTML = `<p class="small">${esc(e.message)}</p>`; } };
+    const box = $("#rttrace"); for (const s of r.trace) { box.insertAdjacentHTML("beforeend", stepHTML(s)); if (!SYNC) await sleep(70); }
+  },
+  async vig(id) {
+    if (this.vigQ.length > 3) return; this.vigQ.push(id); if (this.vigBusy) return; this.vigBusy = true;
+    while (this.vigQ.length) { const aid = this.vigQ.shift(); const st = await llmStatus(); if (!st.available) break;
+      const box = $("#rt-vigout"); box.insertAdjacentHTML("afterbegin", `<div class="msg a"><div class="small muted">${esc(aid)}</div><div class="vtxt"><span class="cur"></span></div></div>`); const el = $(".vtxt", box.firstElementChild);
+      try { const t = await streamText("/api/llm/alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ alert_id: aid, at: "arrival", short: true }) }, x => { el.innerHTML = md(x) + `<span class="cur"></span>`; }); el.innerHTML = md(t); } catch (e) { el.textContent = e.message; }
+      while (box.children.length > 12) box.lastElementChild.remove(); }
+    this.vigBusy = false;
+  },
+};
+document.addEventListener("keydown", e => { if (S.view !== "realtime" || Demo.on || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return; if (e.key === " ") { e.preventDefault(); RT.toggle(); } if (e.key === "ArrowRight") RT.step(); });
+
 // ------------------------------------------------------------------------------------------- modo demo
 const Demo = { on: false, i: -1, steps: [], cfg: null, t0: 0, st0: 0, paused: false, notes: true, timer: null, gen: 0 };
 async function ticketOf(aid) { return (await api("/api/alerts/" + aid)).ticket_id; }
@@ -646,6 +822,7 @@ async function demoDo(d, gen) {
   if (d.type === "report_of") await openIncident(await ticketOf(d.alert));
   if (d.type === "alert") await openAlert(d.alert);
   if (d.type === "tracking") await openTracking(await ticketOf(d.alert));
+  if (d.type === "realtime") { await setView("realtime"); await RT.open(); RT.seek(Date.parse(d.from) / 1000); RT.speed = d.speed || 3600; $("#rt-speed").value = String(RT.speed); RT.bps = new Set(d.pause_on || ["escalate"]); RT.renderBps(); if (gen === Demo.gen) RT.play(); }
   if (d.type === "simulate") { await setView("simulator"); simSet([d.alert], d.title || "Simulación", d.mutation); }
   if (d.type === "live") { await setView("live"); const a = (await api("/api/alerts/" + d.alert)).raw_alert; $("#ta").value = JSON.stringify(a, null, 1); await sleep(700); if (gen === Demo.gen) runLive(); }
   if (d.type === "approve") {
@@ -667,7 +844,7 @@ function demoRender() {
     <div class="dtitle"><b>${esc(s.title)}</b><span>${mmss(el)} de ${mmss(tot)}${Demo.paused ? ", en pausa" : ""}</span></div>
     ${Demo.notes ? `<div class="dsay">${esc(s.say)}</div>` : ""}<div class="dprog"><i style="width:${Math.min(100, 100 * (Date.now() - Demo.st0) / 1000 / s.seconds)}%"></i></div>`;
 }
-function demoGo(i) { Demo.i = Math.max(0, Math.min(Demo.steps.length - 1, i)); Demo.st0 = Date.now(); Demo.gen++; demoRender(); demoDo(Demo.steps[Demo.i].do, Demo.gen); }
+function demoGo(i) { if (typeof RT !== "undefined") RT.pause(); Demo.i = Math.max(0, Math.min(Demo.steps.length - 1, i)); Demo.st0 = Date.now(); Demo.gen++; demoRender(); demoDo(Demo.steps[Demo.i].do, Demo.gen); }
 function demoTick() { if (Demo.paused || !Demo.on) return; const s = Demo.steps[Demo.i]; if ((Date.now() - Demo.st0) / 1000 >= s.seconds) { if (Demo.i < Demo.steps.length - 1) demoGo(Demo.i + 1); else Demo.paused = true; } demoRender(); }
 async function demoStart() {
   Demo.cfg = await (await fetch("demo.json", { cache: "no-store" })).json(); Demo.steps = Demo.cfg.steps;
@@ -697,6 +874,7 @@ document.addEventListener("keydown", e => {
   if (QS.get("t")) await openTicket(QS.get("t"));
   if (QS.get("a")) await openAlert(QS.get("a"));
   if (QS.get("trk")) await openTracking(QS.get("trk"));
+  if (QS.get("rt")) { await setView("realtime"); RT.seek(Date.parse(QS.get("rt")) / 1000); if (QS.get("rtalert")) await RT.openAlert(QS.get("rtalert")); }
   if (QS.has("val")) { await setView("simulator"); await simValidate(+QS.get("val") || 0); }
   if (QS.get("sim")) { await setView("simulator"); simSet(QS.get("sim").split(","), "Simulación", QS.get("mut")); }
   if (QS.get("live")) { await setView("live"); const al = (await api("/api/alerts/" + QS.get("live"))).raw_alert; $("#ta").value = JSON.stringify(al, null, 1); await runLive(); }

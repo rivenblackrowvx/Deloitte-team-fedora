@@ -5,7 +5,8 @@
   el caso queda marcado para una persona. Nunca cambia el ticket por su cuenta.
 - Lo que viene de alertas y logs va marcado como dato no confiable: puede haberlo escrito el atacante.
 
-Config:  OLLAMA_HOST (por defecto http://127.0.0.1:11434) · TARVIA_LLM_MODEL (por defecto qwen2.5:3b; con GPU, qwen2.5:7b)
+Config:  TARVIA_LLM_MODE=local|api · OLLAMA_HOST (por defecto http://127.0.0.1:11434) · TARVIA_LLM_MODEL (por defecto qwen2.5:1.5b)
+        Modo API: TARVIA_LLM_API_BASE, TARVIA_LLM_API_KEY, TARVIA_LLM_API_MODEL (endpoint compatible con /chat/completions)
 Pregenerar los análisis de la demo:  python -m soc.llm --precompute
 """
 from __future__ import annotations
@@ -22,7 +23,33 @@ from .injection import SAFE_WRAP, wrap
 HOST = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 if not HOST.startswith("http"):
     HOST = "http://" + HOST
-MODEL = os.environ.get("TARVIA_LLM_MODEL", "qwen2.5:3b")
+MODEL = os.environ.get("TARVIA_LLM_MODEL", "qwen2.5:1.5b")
+# Modo API (proveedor por decidir): cualquier endpoint compatible con /chat/completions de OpenAI.
+# La clave solo se lee de variables de entorno; nunca se guarda en el repositorio.
+API = {"base": os.environ.get("TARVIA_LLM_API_BASE", "").rstrip("/"), "key": os.environ.get("TARVIA_LLM_API_KEY", ""),
+       "model": os.environ.get("TARVIA_LLM_API_MODEL", "")}
+MODE = {"mode": os.environ.get("TARVIA_LLM_MODE", "local")}  # local | api
+
+
+def current_model() -> str:
+    return (f"api:{API['model']}" if MODE["mode"] == "api" else MODEL)
+
+
+def configure(mode: str | None = None, model: str | None = None):
+    global MODEL
+    if mode in ("local", "api"):
+        MODE["mode"] = mode
+    if model:
+        if MODE["mode"] == "api":
+            API["model"] = model
+        else:
+            MODEL = model
+    return config()
+
+
+def config() -> dict:
+    return {"mode": MODE["mode"], "local_model": MODEL, "local_host": HOST, "api_base": API["base"], "api_model": API["model"],
+            "api_key_set": bool(API["key"]), "model": current_model()}
 CACHE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "out", "llm_cache.json"))
 OPTIONS = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 900}
 
@@ -61,13 +88,17 @@ Termina con una línea exactamente así: ACUERDO: sí|no, y un motivo de una fra
 
 
 def available() -> dict:
+    if MODE["mode"] == "api":
+        ok = bool(API["base"] and API["key"] and API["model"])
+        return {"available": ok, "mode": "api", "host": API["base"], "model": current_model(), "models": [API["model"]] if ok else [],
+                "reason": "" if ok else "Modo API sin configurar: define TARVIA_LLM_API_BASE, TARVIA_LLM_API_KEY y TARVIA_LLM_API_MODEL"}
     try:
         r = requests.get(HOST + "/api/tags", timeout=1.5)
         models = [m["name"] for m in r.json().get("models", [])]
         ok = any(m == MODEL or m.startswith(MODEL + ":") or m.split(":")[0] == MODEL for m in models)
-        return {"available": ok, "host": HOST, "model": MODEL, "models": models, "reason": "" if ok else f"El modelo {MODEL} no está descargado: ollama pull {MODEL}"}
+        return {"available": ok, "mode": "local", "host": HOST, "model": MODEL, "models": models, "reason": "" if ok else f"El modelo {MODEL} no está descargado: ollama pull {MODEL}"}
     except Exception as ex:
-        return {"available": False, "host": HOST, "model": MODEL, "models": [], "reason": f"Ollama no responde en {HOST} ({type(ex).__name__}). Arráncalo con «ollama serve»."}
+        return {"available": False, "mode": "local", "host": HOST, "model": MODEL, "models": [], "reason": f"Ollama no responde en {HOST} ({type(ex).__name__}). Arráncalo con «ollama serve»."}
 
 
 def case_context(ticket: dict, results: list[dict], report: dict | None, workflow: dict | None = None) -> str:
@@ -132,8 +163,24 @@ SIM_PROMPT = """Explica a un analista N1 cómo ha tratado la IA esta alerta simu
 Si hay decisión de referencia del analista y no coincide, explica la diferencia. Termina con: ACUERDO: sí|no, y un motivo."""
 
 
+ALERT_NOTE = """Responde en como mucho 50 palabras, sin apartados ni listas: qué ha pasado y por qué tiene esa criticidad. Termina con: ACUERDO: sí|no."""
+
+
+def note_context(item: dict) -> str:
+    """Contexto compacto para las notas rápidas de la reproducción (el modelo local tarda menos en leerlo)."""
+    ex = item.get("explain") or {}
+    pr = ex.get("prioridad") or {}
+    mal = [f"- {f['finding'][:160]}" for f in (ex.get("indicadores") or {}).get("maliciosos", [])[:4]]
+    return "\n".join([f"Alerta {item['alert_id']} ({item['rule_id']}): {item['title']}",
+                       f"Motor: {item['verdict']}, severidad {item['severity']}, {'se escala' if item['escalate'] else 'no se escala'}. Cálculo: {pr.get('calculo', '')[:300]}",
+                       "Indicadores:", wrap("\n".join(mal) or "- ninguno")])
+
+
 def stream(messages: list[dict], num_predict: int | None = None):
-    """Genera el texto del modelo a trozos (streaming de Ollama)."""
+    """Genera el texto del modelo a trozos, en modo local (Ollama) o API (compatible con OpenAI)."""
+    if MODE["mode"] == "api":
+        yield from _stream_api(messages, num_predict or OPTIONS["num_predict"])
+        return
     opts = dict(OPTIONS, **({"num_predict": num_predict} if num_predict else {}))
     with requests.post(HOST + "/api/chat", json={"model": MODEL, "messages": messages, "stream": True, "options": opts}, stream=True, timeout=(3, 600)) as r:
         r.raise_for_status()
@@ -148,6 +195,25 @@ def stream(messages: list[dict], num_predict: int | None = None):
                 break
 
 
+def _stream_api(messages, max_tokens):
+    body = {"model": API["model"], "messages": messages, "stream": True, "temperature": OPTIONS["temperature"], "max_tokens": max_tokens}
+    with requests.post(API["base"] + "/chat/completions", json=body, headers={"Authorization": "Bearer " + API["key"]}, stream=True, timeout=(5, 300)) as r:
+        r.raise_for_status()
+        for line in r.iter_lines():
+            if not line or not line.startswith(b"data:"):
+                continue
+            data = line[5:].strip()
+            if data == b"[DONE]":
+                break
+            try:
+                d = json.loads(data)
+            except ValueError:
+                continue
+            ch = ((d.get("choices") or [{}])[0].get("delta") or {}).get("content")
+            if ch:
+                yield ch
+
+
 def _cache():
     try:
         with open(CACHE, encoding="utf-8") as f:
@@ -157,12 +223,12 @@ def _cache():
 
 
 def cached(tid: str):
-    return _cache().get(f"{MODEL}|{tid}")
+    return _cache().get(f"{current_model()}|{tid}")
 
 
 def store(tid: str, text: str):
     c = _cache()
-    c[f"{MODEL}|{tid}"] = {"text": text, "model": MODEL, "at": time.strftime("%Y-%m-%d %H:%M")}
+    c[f"{current_model()}|{tid}"] = {"text": text, "model": current_model(), "at": time.strftime("%Y-%m-%d %H:%M")}
     os.makedirs(os.path.dirname(CACHE), exist_ok=True)
     with open(CACHE, "w", encoding="utf-8") as f:
         json.dump(c, f, ensure_ascii=False, indent=1)
@@ -227,6 +293,23 @@ if __name__ == "__main__":
         sys.exit(0)
     results, tickets, reports, _ = pipeline.run(ds, verbose=False, write=False)
     reps = {r["ticket_id"]: r for r in reports}
+    if "--notes" in sys.argv:
+        # Notas breves de Vigía para las alertas escaladas, tal como llegan en la reproducción en tiempo real
+        from . import replay as RP, simulate as SIM, timeutil as TU
+        esc_ids = [a for t in tickets if t["escalation"]["escalate"] for a in t["alert_ids"]]
+        for aid in esc_ids:
+            key = f"alert|{aid}|arrival|short"
+            if cached(key) and "--force" not in sys.argv:
+                continue
+            al = ds.alerts[aid]
+            r = RP.triage_at(ds, al, TU.parse(al["created_at"]))
+            item = {"alert_id": aid, "rule_id": r["rule_id"], "title": r["title"], "verdict": r["verdict"], "severity": r["severity"],
+                    "escalate": r["escalation"]["escalate"], "explain": SIM.explain(r)}
+            t0 = time.time()
+            text = "".join(stream([{"role": "system", "content": SYSTEM}, {"role": "user", "content": note_context(item) + "\n\n" + ALERT_NOTE}], num_predict=150))
+            store(key, text)
+            print(f"{key}: {time.time() - t0:.0f} s")
+        sys.exit(0)
     todo = [t for t in tickets if t["escalation"]["escalate"]] + [t for t in tickets if not t["escalation"]["escalate"]][:6]
     for t in todo:
         if "--force" not in sys.argv and cached(t["ticket_id"]):

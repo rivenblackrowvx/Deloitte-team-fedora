@@ -319,6 +319,56 @@ table.log td{padding:8px 10px;border-bottom:1px solid var(--mist);vertical-align
 .conf-m{border-collapse:collapse;font-size:12px}.conf-m td,.conf-m th{border:1px solid var(--fog);padding:6px 8px;text-align:center}.conf-m td.hit{background:var(--ink);color:var(--paper);font-weight:700}
 .lab{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.hu .lab select,.hu .lab input{background:#111;color:var(--paper);border-color:#555}.lab select,.lab input{height:30px;border:1px solid var(--ink);border-radius:5px;padding:0 6px;background:var(--paper)}
 
+
+/* ---------- tiempo real */
+#v-realtime{grid-template-rows:auto 1fr}
+.rt-bar{display:grid;grid-template-columns:auto 240px 1fr;grid-template-areas:"ctl clock scrub" "bp bp bp";gap:8px 18px;align-items:center;padding:10px 18px 8px;border-bottom:1px solid var(--ink)}
+.rt-ctl{grid-area:ctl}.rt-clock{grid-area:clock}.rt-scrub{grid-area:scrub}.rt-bp{grid-area:bp}
+.rt-ctl{display:flex;gap:6px;align-items:center}
+.rbtn{width:34px;height:34px;border:1px solid var(--ink);border-radius:50%;font-size:13px;display:grid;place-items:center}
+.rbtn.big{width:44px;height:44px;background:var(--ink);color:var(--paper);font-size:16px}
+.rbtn:hover{background:var(--graphite);color:var(--paper)}
+#rt-speed{height:32px;border:1px solid var(--ink);border-radius:5px;padding:0 6px;background:var(--paper);margin-left:6px}
+.rt-clock b{display:block;font-stretch:125%;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.rt-clock span{font-size:11.5px;color:var(--ash)}
+.rt-scrub{position:relative;height:46px;cursor:pointer}
+.rt-scrub canvas{position:absolute;inset:0;width:100%;height:100%}
+#rt-cursor{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);left:0;pointer-events:none}
+#rt-cursor::after{content:"";position:absolute;top:-2px;left:-4px;width:10px;height:10px;background:var(--ink);border-radius:50%}
+.rt-bp{display:flex;gap:10px;align-items:center}.rt-bp .chips{flex-wrap:nowrap;overflow:auto}#rt-bprule{max-width:200px}
+.rt-main{display:grid;grid-template-columns:300px 1fr 400px;min-height:0}
+.rt-col{min-height:0;display:grid;grid-template-rows:auto auto auto 1fr;border-right:1px solid var(--fog)}
+.rt-col:nth-child(2){grid-template-rows:auto 1fr}.rt-col:last-child{border-right:0;grid-template-rows:auto auto 1fr auto}
+.rt-srcs{padding:8px 16px;display:grid;gap:3px}
+.src{display:grid;grid-template-columns:86px 1fr 52px;gap:8px;align-items:center;font-size:11.5px}
+.src .meter{height:7px;min-width:0}.src .meter i{transition:width .25s linear}
+.src .n{text-align:right;color:var(--graphite);font-variant-numeric:tabular-nums}
+.rt-tick{padding:0 16px 12px;font-size:11.5px}
+.rt-tick div{padding:3px 0;border-bottom:1px solid var(--mist);color:var(--graphite);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:in .25s var(--ease)}
+.rt-tick b{font-weight:500;color:var(--ink);margin-right:6px;font-variant-numeric:tabular-nums}
+.rt-feed{padding:6px 18px 40px}
+.card{display:grid;grid-template-columns:14px 1fr auto;gap:10px;padding:10px 4px;border-bottom:1px solid var(--mist);cursor:pointer;animation:arrive .4s var(--ease)}
+@keyframes arrive{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.card:hover{background:var(--mist)}.card.ai .ct{color:var(--graphite);font-weight:400}
+.card .ct{font-size:13px;font-weight:560;line-height:1.3}
+.card .cm{font-size:11.5px;color:var(--ash);margin-top:3px}
+.card .cv{text-align:right;font-size:11.5px;white-space:nowrap}
+.card .cv b{display:block;font-size:12.5px}
+.pipe{display:flex;gap:3px;margin-top:6px}.pipe i{width:14px;height:3px;background:var(--fog)}.pipe i.on{background:var(--ink);transition:background .1s}
+.card.chg{background:var(--mist)}.card .re{font-size:11.5px;margin-top:4px;font-weight:600}
+.card.sel{outline:2px solid var(--ink);outline-offset:-2px}
+.agg{font-size:12px;color:var(--ash);padding:8px 4px;border-bottom:1px dashed var(--fog)}
+.rt-now{display:grid;grid-template-columns:repeat(2,1fr);border-bottom:1px solid var(--fog)}
+.rt-now>div{padding:10px 16px;border-right:1px solid var(--mist);border-bottom:1px solid var(--mist)}
+.rt-now b{display:block;font-stretch:125%;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.rt-now span{font-size:11px;color:var(--ash)}.rt-now .hot{background:var(--ink);color:var(--paper)}.rt-now .hot span{color:#bdbdbd}
+#rt-inc{padding:0 18px}
+.inc{display:grid;grid-template-columns:14px 1fr 70px;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--mist);font-size:12.5px;cursor:pointer;animation:in .3s var(--ease)}
+.inc svg{width:70px;height:18px}
+.rt-vig{border-top:1px solid var(--ink);padding:10px 18px;display:grid;grid-template-rows:auto auto 1fr;max-height:34vh;min-height:150px}
+#rt-vigout{font-size:12.5px;margin-top:6px}
+#rt-vigout .msg{margin:6px 0}
+
 /* ---------- demo */
 #demobar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(1040px,92vw);z-index:40;display:none;background:var(--ink);color:var(--paper);border-radius:10px;padding:12px 18px 14px;box-shadow:0 14px 40px rgba(0,0,0,.35)}
 body.demo #demobar{display:block}
@@ -346,6 +396,7 @@ body.sync *{animation:none!important;transition:none!important}
 </header>
 <nav class="rail" aria-label="Secciones">
   <button data-v="overview" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Panel</button>
+  <button data-v="realtime"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Tiempo real</button>
   <button data-v="queue"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Cola</button>
   <button data-v="investigation"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="14" r="2"/><path d="M7 11l3-4M14 7l4 5"/></svg>Investigar</button>
   <button data-v="tracking"><svg viewBox="0 0 24 24"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/><path d="M6 12h4M14 12h4"/></svg>Seguimiento</button>
@@ -362,6 +413,21 @@ body.sync *{animation:none!important;transition:none!important}
       <section class="w w-gantt gantt"><div class="wh"><h4>Incidentes escalados en las cuatro semanas</h4></div><div class="scroll" id="gantt"></div></section>
       <section class="w w-mix"><div class="wh"><h4>Veredictos y severidad</h4></div><div class="scroll" id="mix"></div></section>
       <section class="w w-rules rules"><div class="wh"><h4>Qué hace la IA con cada regla</h4></div><div class="scroll" id="rules"></div></section>
+    </div>
+  </section>
+  <section class="view" id="v-realtime">
+    <div class="rt-bar">
+      <div class="rt-ctl"><button class="rbtn" id="rt-reset" title="Volver al principio">⏮</button><button class="rbtn big" id="rt-play" title="Reproducir o pausar (espacio)">▶</button><button class="rbtn" id="rt-step" title="Ir a la siguiente alerta y parar">⏭</button>
+        <select id="rt-speed" title="Velocidad"><option value="259200">3 días/s</option><option value="43200">12 h/s</option><option value="3600">1 h/s</option><option value="600">10 min/s</option><option value="60">1 min/s</option><option value="1">Tiempo real</option></select></div>
+      <div class="rt-clock"><b id="rt-clock">—</b><span id="rt-day">Preparando la reproducción…</span></div>
+      <div class="rt-scrub" id="rt-scrub"><canvas id="rt-canvas"></canvas><i id="rt-cursor"></i></div>
+      <div class="rt-bp"><span class="small dim">Parar cuando llegue</span><div class="chips" id="rt-bps"></div></div>
+    </div>
+    <div class="rt-main">
+      <section class="rt-col"><div class="wh" style="padding:14px 16px 0"><h4>Logs entrando</h4><span class="small muted" id="rt-ev">0 eventos</span></div><div id="rt-srcs" class="rt-srcs"></div><div class="wh" style="padding:6px 16px 0"><h4>Último tráfico</h4></div><div class="scroll rt-tick" id="rt-tick"></div></section>
+      <section class="rt-col"><div class="wh" style="padding:14px 18px 0"><h4>Alertas llegando y la IA trabajando</h4><span class="small muted" id="rt-agg"></span></div><div class="scroll rt-feed" id="rt-feed"><div class="empty">Pulsa ▶ para que empiecen a llegar los logs y las alertas en orden cronológico. La IA tría cada alerta solo con lo ocurrido hasta ese segundo.</div></div></section>
+      <section class="rt-col"><div class="rt-now" id="rt-now"></div><div class="wh" style="padding:4px 18px 0"><h4>Incidentes que se van formando</h4></div><div class="scroll" id="rt-inc"></div>
+        <div class="rt-vig"><div class="wh"><h4>Vigía</h4><span class="tag" id="rt-llm">…</span></div><label class="small"><input type="checkbox" id="rt-vigon" checked> Comentar las alertas altas y críticas (a 1 h/s o más despacio)</label><div class="scroll" id="rt-vigout"></div></div></section>
     </div>
   </section>
   <section class="view" id="v-queue">

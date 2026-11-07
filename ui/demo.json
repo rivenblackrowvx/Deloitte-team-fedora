@@ -1,7 +1,7 @@
 {
  "title": "Tarvia SOC · triaje N1 con IA",
  "total_seconds": 180,
- "_ayuda": "Guion del modo demo (3 min). Cada paso: duración (s), lo que se dice (say) y lo que hace la pantalla (do). Tipos de 'do': overview (phase scatter|collapse), view, ticket_of, report_of, tracking, simulate (alert + mutation), alert, live, approve, slide; 'highlight' = selector CSS. Teclas: → o espacio siguiente, ← anterior, P pausa, N notas, Esc salir.",
+ "_ayuda": "Guion del modo demo (3 min). Cada paso: duración (s), lo que se dice (say) y lo que hace la pantalla (do). Tipos de 'do': realtime (from ISO, speed en segundos simulados por segundo, pause_on), overview (phase scatter|collapse), view, ticket_of, report_of, tracking, simulate (alert + mutation), alert, live, approve, slide; 'highlight' = selector CSS. Teclas: → o espacio siguiente, ← anterior, P pausa, N notas, Esc salir.",
  "steps": [
   {
    "title": "El problema",
@@ -22,12 +22,16 @@
    }
   },
   {
-   "title": "Triaje en directo",
+   "title": "Tiempo real",
    "seconds": 30,
-   "say": "En directo: un usuario reporta un correo. Mirad la traza: CMDB, directorio, la pasarela de correo, el alcance de la campaña, los clics… Cada consulta y lo que devuelve, en milisegundos.",
+   "say": "Ahora los logs llegan en orden, como en un SOC de verdad, y la IA solo sabe lo que ya ha pasado. A las 11:08 llega el adjunto de Marta: aún no se ha ejecutado y le da media. Veinte minutos después llega la ejecución del malware: crítica y al N2. Así trabaja la IA por detrás, consulta a consulta.",
    "do": {
-    "type": "live",
-    "alert": "ALR-20261020-011910"
+    "type": "realtime",
+    "from": "2026-10-09T08:50:00Z",
+    "speed": 600,
+    "pause_on": [
+     "escalate"
+    ]
    }
   },
   {

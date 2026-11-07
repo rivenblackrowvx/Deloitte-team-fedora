@@ -53,5 +53,15 @@
   "text": "### Qué ha pasado\nHa habido correos electrónicos de facturación con facturas pendientes de pago enviados a varios correos de la empresa. Una de estas facturas fue enviada a lucia.castro@tarvia.example. El correo no fue bloqueado por la pasarela, lo que podría ser un indicador de un correo con adjunto/enlace malicioso.\n\n### Por qué se clasifica así\nEl correo no fue bloqueado por la pasarela, lo que sugiere que podría contener un adjunto o enlace malicioso. Además, el usuario lucia.castro@tarvia.example aún no ha sido contactado para confirmar si introdujo credenciales.\n\n### Indicadores clave\n- Facturas pendientes de pago enviadas a varios correos internos.\n- Correo no bloqueado por la pasarela.\n- Lucia.castro@tarvia.example aún sin confirmación sobre la introducción de credenciales.\n\n### Qué hacer ahora (y quién lo aprueba)\n- **Qué hacer:** Seguimiento de estado «Esperando aprobación» para revoke sessions sobre lucia.castro@tarvia.example (N2).\n- **Quién lo aprueba:** N2.\n\n### Qué falta comprobar\n- Confirmar con el usuario si llegó a introducir credenciales.\n- Aprobar revoke sessions sobre lucia.castro@tarvia.example (N2).\n- Aprobar reset_password sobre lucia.castro@tarvia.example (N2).\n\nACUERDO: sí|no, y un motivo de una frase.",
   "model": "qwen2.5:3b",
   "at": "2026-11-07 16:25"
+ },
+ "qwen2.5:1.5b|alert|ALR-20261010-011795|arrival|short": {
+  "text": "El malware WS-BCN-1770 ha causado el volcado de la memoria LSASS con la credencial de adm.aortega, lo que implica una brecha de identidad privilegiada. Además, hay tres alertas anteriores en el mismo equipo en los últimos 72 horas, que forman parte de una cadena de ataque. Esta situación requiere una acción inmediata para proteger la identidad y los datos del usuario. La criticidad se mide en términos",
+  "model": "qwen2.5:1.5b",
+  "at": "2026-11-07 16:34"
+ },
+ "qwen2.5:1.5b|alert|ALR-20261010-011797|arrival|short": {
+  "text": "El usuario robó la cuenta privilegiada adm.aortega y movió el servidor WS-BCN-1770 a FS01. Esta acción tiene una severidad crítica porque afecta a la identidad privilegiada y la cuenta robada, lo que eleva la severidad a alta. Además, el acceso confirmado aumenta la severidad a crítica.",
+  "model": "qwen2.5:1.5b",
+  "at": "2026-11-07 16:35"
  }
 }
