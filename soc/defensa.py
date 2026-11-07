@@ -121,6 +121,22 @@ REVIEWS = os.path.join(DIR, "revisiones.json")
 ENSAYO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "demo", "ensayo_10.jsonl"))
 
 
+ARCHIVE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "out", "archivo"))
+
+
+def archive():
+    """Antes de sustituir o quitar una carga, se guarda una copia con fecha: las revisiones humanas no se borran nunca."""
+    import shutil
+    if not (os.path.exists(FILE) or os.path.exists(REVIEWS)):
+        return None
+    dst = os.path.join(ARCHIVE, "defensa_" + dt.datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+    os.makedirs(dst, exist_ok=True)
+    for p in (FILE, REVIEWS):
+        if os.path.exists(p):
+            shutil.copy2(p, dst)
+    return dst
+
+
 def save_reviews(rv: dict):
     os.makedirs(DIR, exist_ok=True)
     with open(REVIEWS, "w", encoding="utf-8") as f:
@@ -207,6 +223,7 @@ def load_saved():
 
 def clear():
     import shutil
+    archive()
     for p in (FILE, REVIEWS):
         if os.path.exists(p):
             os.remove(p)

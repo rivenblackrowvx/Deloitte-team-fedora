@@ -70,6 +70,9 @@ def _load():
             t = S["by_ticket"].get(rec.get("ticket_id"))
             if t is not None:
                 t.setdefault("human_decisions", []).append(rec)
+    n = _reconcile_mock()
+    if n:
+        print(f"[auditoría] {n} acción(es) ejecutadas en la API simulada recuperadas en el registro")
 
 
 def _drop_defensa():
@@ -201,7 +204,7 @@ def alert(aid: str):
 def incidents():
     return [{"incident_id": r["incident_id"], "ticket_id": r["ticket_id"], "title": r["title"], "severity": S["by_ticket"][r["ticket_id"]]["severity"],
              "patient_zero": r["patient_zero"], "n_alerts": len(r["alert_ids"]), "stats": r["stats"], "first_seen": S["by_ticket"][r["ticket_id"]]["first_seen"]}
-            for r in S["reports"].values()]
+            for r in list(S["reports"].values()) if r["ticket_id"] in S["by_ticket"]]
 
 
 @app.get("/api/incidents/{tid}")
@@ -323,7 +326,7 @@ def execute_action(tid: str, body: dict = Body(...)):
 
 @app.post("/api/tickets/{tid}/decision")
 def decision(tid: str, body: dict = Body(...)):
-    """La persona confirma o corrige el veredicto de la IA (queda registrado para medir y reentrenar criterios)."""
+    """La persona confirma o corrige el veredicto de la IA. Queda firmado en un registro de solo añadir (auditoría); no reentrena el motor."""
     t = S["by_ticket"].get(tid)
     if not t:
         raise HTTPException(404)
@@ -336,18 +339,58 @@ def decision(tid: str, body: dict = Body(...)):
     return rec
 
 
-@app.post("/api/demo/reset")
-def demo_reset():
-    """Deja la demo repetible: borra acciones y decisiones registradas (se guarda copia) y los tickets en directo."""
-    for p in (ACTIONS_LOG, DECISIONS_LOG):
-        if os.path.exists(p):
-            os.replace(p, p + ".bak")
-    for t in S["tickets"]:
-        t["executed_actions"] = []
-        t.pop("human_decisions", None)
+def _drop_live():
+    """Quita los tickets de prueba de «En directo» (y sus informes, resultados y alertas), sin dejar referencias colgando."""
+    ds = S["ds"]
+    live = [t for t in S["tickets"] if t["ticket_id"].startswith("TKT-LIVE")]
+    for t in live:
+        S["reports"].pop(t["ticket_id"], None)
+        for aid in t["alert_ids"]:
+            S["results"].pop(aid, None)
+            S["live"].pop(aid, None)
+            a = ds.alerts.get(aid)
+            if a is not None and aid.startswith("ALR-LIVE-"):
+                for k in ds.alert_keys(a):
+                    if aid in ds.alert_idx.get(k, []):
+                        ds.alert_idx[k].remove(aid)
+                ds.alerts.pop(aid, None)
     S["tickets"] = [t for t in S["tickets"] if not t["ticket_id"].startswith("TKT-LIVE")]
     S["by_ticket"] = {t["ticket_id"]: t for t in S["tickets"]}
-    return {"ok": True}
+    return len(live)
+
+
+@app.post("/api/demo/reset")
+def demo_reset():
+    """Quita los tickets de prueba de «En directo». No borra nada de la auditoría: el registro de acciones y las
+    decisiones firmadas son de solo añadir, y lo ejecutado en la API simulada sigue ejecutado (no se puede deshacer)."""
+    with S["lock"]:
+        n = _drop_live()
+    return {"ok": True, "live_tickets_removed": n, "audit": "intacta"}
+
+
+def _reconcile_mock():
+    """La API simulada es la fuente de verdad de lo ejecutado: si allí consta una acción que la web no tiene, se recupera."""
+    try:
+        log = requests.get(MOCK_API + "/containment/log", timeout=2).json()
+    except Exception:
+        return 0
+    n = 0
+    with S["lock"]:
+        for e in log or []:
+            t = S["by_ticket"].get(e.get("ticket_id"))
+            if t is None:
+                continue
+            key = (e.get("action"), e.get("target"), e.get("approval_token") or "")
+            if any((x.get("action"), x.get("target"), x.get("approval_token") or "") == key for x in t["executed_actions"]):
+                continue
+            rec = {"timestamp": e.get("timestamp", ""), "ticket_id": t["ticket_id"], "action": e.get("action"), "api": e.get("action"), "target": e.get("target"),
+                   "approver": "(no consta en la web: recuperado de la API simulada)", "justification": e.get("justification", ""),
+                   "requires_approval": bool(e.get("approval_token")), "approval_token": e.get("approval_token", ""), "result": e.get("result", ""), "recovered": True}
+            t["executed_actions"].append(rec)
+            with open(ACTIONS_LOG, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            n += 1
+    return n
 
 
 @app.get("/api/defensa")
@@ -394,6 +437,7 @@ def _load_defensa_text(body: str):
         raise HTTPException(400, str(ex))
     with S["lock"]:
         _drop_defensa()  # antes de triar: si repiten IDs de una carga anterior, que no choquen
+        DEF.archive()
         d = DEF.run(S["ds"], raw, {k: v for k, v in S["results"].items() if not v.get("defensa")})
         DEF.save(raw)
         DEF.save_reviews({})
@@ -473,6 +517,7 @@ def defensa_clear():
 
 @app.get("/api/actions")
 def actions():
+    _reconcile_mock()
     rows = [json.loads(l) for l in open(ACTIONS_LOG, encoding="utf-8")] if os.path.exists(ACTIONS_LOG) else []
     return rows[::-1]
 

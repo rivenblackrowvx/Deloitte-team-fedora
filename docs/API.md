@@ -16,9 +16,9 @@ Base: `http://localhost:8080`. Todo es JSON. La UI actual (`ui/`) es solo un cli
 | `GET /api/sample-alerts?n=` | Alertas de la muestra de desarrollo para la demo |
 | `POST /api/tickets/{id}/actions` | Cuerpo: `{index, approver}`. Si la acción requiere aprobación y no hay `approver`, devuelve 400. Si lo hay, pide el `approval_token` a la API simulada y ejecuta |
 | `POST /api/tickets/{id}/decision` | Cuerpo: `{decision: confirm/reject, verdict, analyst, note}`. Registra la decisión humana |
-| `GET /api/actions` | Registro de acciones ejecutadas (más recientes primero) |
 | `POST /api/tickets/{id}/llm-review` | Segunda opinión de Claude (503 si no hay credenciales) |
-| `POST /api/demo/reset` | Borra acciones y decisiones registradas (guarda una copia `.bak`) para repetir la demo |
+| `POST /api/demo/reset` | Quita los tickets de prueba de «En directo» (con sus informes y alertas). **No toca la auditoría**: el registro de acciones y las decisiones son de solo añadir |
+| `GET /api/actions` | Registro de acciones (más recientes primero), cuadrado con `GET /containment/log` de la API simulada: lo que conste allí y falte aquí se recupera con `recovered: true` |
 
 Enlaces directos de la UI:
 - `/?t=TKT-INC-0004` abre un ticket.

@@ -1132,7 +1132,6 @@ function demoGo(i) { if (typeof RT !== "undefined") RT.pause(); Demo.i = Math.ma
 function demoTick() { if (Demo.paused || !Demo.on) return; const s = Demo.steps[Demo.i]; if ((Date.now() - Demo.st0) / 1000 >= s.seconds) { if (Demo.i < Demo.steps.length - 1) demoGo(Demo.i + 1); else Demo.paused = true; } demoRender(); }
 async function demoStart() {
   Demo.cfg = await (await fetch("demo.json", { cache: "no-store" })).json(); Demo.steps = Demo.cfg.steps;
-  await post("/api/demo/reset").catch(() => { });
   Demo.on = true; document.body.classList.add("demo"); Demo.t0 = Date.now(); Demo.paused = false; $("#demobtn").textContent = "Salir de la demo";
   demoGo(0); clearInterval(Demo.timer); Demo.timer = setInterval(demoTick, 250);
 }

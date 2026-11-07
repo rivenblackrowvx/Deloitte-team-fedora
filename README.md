@@ -94,6 +94,8 @@ OK: todo el criterio esperado se cumple
 ```
 Si sale otra cifra, el dataset no está en el commit `5d75692` o no está en la carpeta de al lado (repite el paso 2).
 
+Opcional: `../.venv/bin/python -m tests.test_auditoria` (en Windows, `..\.venv\Scripts\python.exe -m tests.test_auditoria`) comprueba que reiniciar la demo no borra acciones ni decisiones firmadas. Usa copias temporales y termina en `OK`.
+
 ### 5. Configurar la IA generativa (Vigía)
 **A) LLM de la UAB (recomendado y el que usamos por defecto).** Va rápido, unos 2 s por nota. Necesita internet y la clave del equipo.
 ```bash
@@ -175,7 +177,7 @@ En Windows, cambia `../.venv/bin/python` por `..\.venv\Scripts\python.exe`.
 - **El dataset está en otra carpeta:** indícala con `TARVIA_DATA=/ruta/al/DTT-UAB-The-Hack ./run.sh` (en Windows, `$env:TARVIA_DATA="C:\ruta"`).
 - **Has cambiado algo del dataset y los resultados no cambian:** borra `out/cache/` para que vuelva a indexar.
 - **La tipografía se ve distinta:** se carga de Google Fonts. Sin internet usa la fuente del sistema; todo funciona igual.
-- **Repetir la demo desde cero:** el modo demo borra solo las aprobaciones de la pasada anterior. También puedes pedirlo con `curl -X POST localhost:8080/api/demo/reset`.
+- **Repetir la demo:** el modo demo no borra nada. El registro de acciones y las decisiones firmadas son de solo añadir, y lo ejecutado en la API simulada no se puede deshacer: queda en `../DTT-UAB-The-Hack/06_herramientas/containment_log.jsonl` y la web siempre se cuadra con él. `curl -X POST localhost:8080/api/demo/reset` solo quita los tickets de prueba de «En directo».
 
 ## Día de la defensa: cargar las alertas que nos den
 1. Arranca como siempre (`./run.sh` o `.\run.ps1`) y abre http://localhost:8080.
@@ -273,7 +275,7 @@ La trama también marca lo que ninguna regla detectó.
 | Cola | Tres columnas: tickets ordenados por **prioridad de 0 a 100**, con los niveles de criticidad arriba (clic en uno para filtrar desde su franja) y un deslizador de prioridad mínima; detalle con «Lo que ha decidido la IA» (con la prioridad y cómo se calcula) frente a «Lo que decides tú» (aprobaciones con nombre); contexto (afectados, alertas con su traza, inteligencia, MITRE) |
 | Investigar | La cadena de ataque en carriles por fuente, con el tiempo comprimido, más el plan de contención ejecutable, a quién avisar y los huecos de detección |
 | En directo | Pega o elige una alerta y mira cómo se escribe la investigación paso a paso hasta el veredicto |
-| Registro | Lo ejecutado en la API simulada, con quién lo aprobó y el token |
+| Registro | Lo ejecutado en la API simulada, con quién lo aprobó y el token. Es de solo añadir y se cuadra siempre con el registro de la API simulada: si allí consta algo que la web no tiene, lo recupera |
 
 Modo demo: botón «Modo demo» o tecla `d`. Son 5 pantallas en 1 min 45 s:
 1. El panel.
@@ -358,7 +360,8 @@ alerta ─► investigador de su regla (runbook en código) ─► veredicto + e
 - **La IA decide**: veredicto, confianza, severidad (mostrando el cálculo), agrupación y si escala. Además cierra el ruido con argumento y puede ejecutar lo que la política permite al N1: `block_ioc` y `purge_email`. Nunca bloquea globalmente servicios de uso dual.
 - **La persona decide**: todo lo disruptivo. Aislar equipos, servidores o TPV, deshabilitar cuentas, revocar sesiones y desactivar claves cloud exige un aprobador con nombre, que queda registrado junto con el token de la API.
 - Sobre la red OT el sistema no actúa nunca: solo escala a Operaciones, y la API simulada también lo rechaza.
-- La persona puede confirmar o corregir cada veredicto (`/decision`). Esas correcciones quedan registradas para recalibrar el sistema.
+- La persona puede confirmar o corregir cada veredicto (`/decision`). Queda firmado con nombre y fecha en un registro de solo añadir (`out/human_decisions.jsonl`), que se ve en la Cola y en el Seguimiento.
+- **No hay recalibración automática:** corregir un veredicto no cambia el motor. Lo que sí se usa para medir a la IA son las decisiones que se guardan en el Simulador (`out/analyst_labels.jsonl`), que entran en «Validar» junto a los casos revisados de `soc/labels.json`. Cambiar el criterio es cambiar el código de los investigadores, con sus tests.
 
 ## Niveles del reto
 1. **Triaje**: todas las alertas tienen veredicto, severidad razonada, evidencias, enriquecimiento, MITRE y recomendación.

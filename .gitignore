@@ -11,3 +11,4 @@ out/analyst_labels.jsonl
 *.bak
 out/defensa/
 out/server.log
+out/archivo/
