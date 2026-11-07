@@ -67,7 +67,7 @@ async function loadOverview() {
   // Siguiente por prioridad real
   const n = db.next;
   $("#nextc").innerHTML = n ? `<span class="k">Siguiente por prioridad real${db.next_count > 1 ? `, y ${db.next_count - 1} más esperando` : ""}</span>
-    <div><div class="t">${sv(n.severity)} ${esc(n.title.split(" ⟶ ").pop())}</div><div class="why">${esc(n.state)} · ${esc(n.next_step)}</div></div><button class="btn" id="nextgo">Atender ahora</button>`
+    <div><div class="t">${sv(n.severity)} ${esc(n.title.split(" ⟶ ").pop())}</div><div class="why">Prioridad ${n.priority} · ${esc(n.state)} · ${esc(n.next_step)}</div></div><button class="btn" id="nextgo">Atender ahora</button>`
     : `<span class="k">Siguiente por prioridad real</span><div class="t">Nada pendiente: la IA lo tiene todo resuelto</div>`;
   if ($("#nextgo")) $("#nextgo").onclick = () => openTracking(n.ticket_id);
   // Modo de la IA: desplegable compacto (cambia de verdad qué se cierra solo y qué ejecuta la IA)
@@ -87,7 +87,7 @@ async function loadOverview() {
   $$("[data-go]").forEach(x => x.onclick = () => setView(x.dataset.go));
   // Necesita tu atención
   const wf = await api("/api/workflow?filter=human");
-  $("#attn").innerHTML = wf.items.slice(0, 20).map(w => `<div class="att" data-t="${w.ticket_id}">${sv(w.severity)}<div><div class="ttl">${esc(w.title.split(" ⟶ ").pop())}</div><div class="why"><b>${esc(w.state)}</b> · ${esc(w.next_step)}</div></div></div>`).join("") || `<div class="empty">Nada pendiente. Todo lo demás lo ha resuelto la IA.</div>`;
+  $("#attn").innerHTML = wf.items.slice(0, 20).map(w => `<div class="att" data-t="${w.ticket_id}">${sv(w.severity)}<div><div class="ttl">${esc(w.title.split(" ⟶ ").pop())}</div><div class="why"><b>${esc(w.state)}</b> · ${esc(w.next_step)}</div></div><b class="pri" title="Prioridad ${w.priority} de 100">${w.priority}</b></div>`).join("") || `<div class="empty">Nada pendiente. Todo lo demás lo ha resuelto la IA.</div>`;
   $$("#attn .att").forEach(x => x.onclick = () => openTracking(x.dataset.t));
   renderWidgets(db);
 }
@@ -343,8 +343,35 @@ async function runAction(t, i, approverOverride) {
 async function decide(t, d) {
   const analyst = ($("#appr").value || "").trim(); if (!analyst) { toast("Escribe tu nombre para firmar la revisión."); $("#appr").focus(); return; }
   let verdict = t.verdict, note = "";
-  if (d === "reject") { verdict = prompt("Veredicto correcto: true_positive, benign_true_positive, false_positive o needs_more_info", t.verdict); if (!verdict) return; note = prompt("¿Por qué?") || ""; }
+  if (d === "reject") {
+    const r = await ask({ title: "Corregir el veredicto", text: `La IA dijo <b>${esc(VERD[t.verdict])}</b>, con un ${Math.round(t.confidence * 100)} % de confianza. ¿Qué es en realidad?`,
+      fields: [{ type: "choice", label: "Veredicto correcto", value: Object.keys(VERD).find(k => k !== t.verdict), options: Object.entries(VERD).map(([k, l]) => [k, l, k === t.verdict ? "lo que dijo la IA" : ""]) },
+               { type: "textarea", label: "Por qué", placeholder: "Lo que ha visto el analista y la IA no" }], ok: "Guardar la corrección" });
+    if (!r) return; [verdict, note] = r;
+  }
   await post(`/api/tickets/${t.ticket_id}/decision`, { decision: d, verdict, analyst, note }); toast(d === "confirm" ? "Veredicto confirmado" : "Veredicto corregido"); openTicket(t.ticket_id); loadQueueSilently();
+}
+
+
+// ------------------------------------------------------------------------------------------- ventana de diálogo (sustituye a prompt/confirm del navegador)
+function ask({ title, text = "", fields = [], ok = "Aceptar", cancel = "Cancelar" }) {
+  return new Promise(done => {
+    const m = document.createElement("div"); m.id = "modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true");
+    m.innerHTML = `<div class="box"><h3>${esc(title)}</h3>${text ? `<p>${text}</p>` : ""}${fields.map((f, i) => f.type === "choice"
+      ? `<div class="lbl">${esc(f.label)}</div><div class="choice" data-f="${i}">${f.options.map(([v, l, hint]) => `<button type="button" data-v="${esc(v)}" class="${v === f.value ? "on" : ""}">${esc(l)}${hint ? `<small>${esc(hint)}</small>` : ""}</button>`).join("")}</div>`
+      : `<label class="lbl" for="mf${i}">${esc(f.label)}</label>${f.type === "textarea" ? `<textarea id="mf${i}" placeholder="${esc(f.placeholder || "")}">${esc(f.value || "")}</textarea>` : `<input id="mf${i}" placeholder="${esc(f.placeholder || "")}" value="${esc(f.value || "")}">`}`).join("")}
+      <div class="acts"><button class="btn ghost" data-x="0">${esc(cancel)}</button><button class="btn solid" data-x="1">${esc(ok)}</button></div></div>`;
+    document.body.append(m);
+    const vals = fields.map(f => f.value || "");
+    $$(".choice", m).forEach(c => $$("button", c).forEach(b => b.onclick = () => { $$("button", c).forEach(x => x.classList.toggle("on", x === b)); vals[+c.dataset.f] = b.dataset.v; }));
+    const close = r => { document.removeEventListener("keydown", key, true); m.remove(); done(r); };
+    const submit = () => { fields.forEach((f, i) => { const el = $("#mf" + i, m); if (el) vals[i] = el.value.trim(); }); if (fields.some((f, i) => f.required && !vals[i])) { const k = fields.findIndex((f, i) => f.required && !vals[i]); const el = $("#mf" + k, m); if (el) el.focus(); return; } close(vals); };
+    const key = e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(null); } if (e.key === "Enter" && e.target.tagName !== "TEXTAREA") { e.preventDefault(); e.stopPropagation(); submit(); } };
+    document.addEventListener("keydown", key, true);
+    $('[data-x="0"]', m).onclick = () => close(null); $('[data-x="1"]', m).onclick = submit;
+    m.onclick = e => { if (e.target === m) close(null); };
+    setTimeout(() => { const f = $("input,textarea", m) || $('[data-x="1"]', m); f.focus(); }, 30);
+  });
 }
 
 // ------------------------------------------------------------------------------------------- traza de una alerta
@@ -513,11 +540,11 @@ async function vigia(box, tid) {
     <div class="vigout" id="vo-${tid}">${st.available ? `<button class="btn solid" data-an>Analizar el caso</button> <span class="small muted">Lee el caso completo y explica qué ha pasado, qué hacer y si está de acuerdo con el motor.</span>` : `<p class="small">${esc(st.reason)}</p>`}</div>
     <div><div id="vm-${tid}"></div><div class="vigchat"><input placeholder="Pregunta a Vigía sobre este caso" ${st.available ? "" : "disabled"}><button class="btn" ${st.available ? "" : "disabled"}>Preguntar</button></div></div>`;
   const out = $(`#vo-${tid}`, box), msgs = $(`#vm-${tid}`, box), inp = $(".vigchat input", box), hist = [];
-  const run = async (refresh) => { out.innerHTML = `<p class="cur"></p>`; try { const t = await streamText(`/api/llm/analyze/${tid}${refresh ? "?refresh=true" : ""}`, {}, (x, cached) => { out.innerHTML = md(x) + `<span class="cur"></span>`; out.scrollTop = out.scrollHeight; }); out.innerHTML = md(t) + `<p class="small muted" style="margin-top:8px"><button class="tag" data-re>Volver a analizar</button></p>`; $("[data-re]", out).onclick = () => run(true); } catch (e) { out.innerHTML = `<p class="small">${esc(e.message)}</p>`; } };
-  const an = $("[data-an]", box); if (an) an.onclick = () => run(false);
-  const ask = async () => { const q = inp.value.trim(); if (!q) return; inp.value = ""; msgs.insertAdjacentHTML("beforeend", `<div class="msg u">${esc(q)}</div><div class="msg a"><span class="cur"></span></div>`); const a = msgs.lastElementChild;
+  const run = async (refresh) => { out.innerHTML = `<p class="cur"></p>`; try { const t = await streamText(`/api/llm/analyze/${tid}`, {}, (x, cached) => { out.innerHTML = md(x) + `<span class="cur"></span>`; out.scrollTop = out.scrollHeight; }); out.innerHTML = md(t) + `<p class="small muted" style="margin-top:8px"><button class="tag" data-re>Volver a analizar</button></p>`; $("[data-re]", out).onclick = () => run(true); } catch (e) { out.innerHTML = `<p class="small">${esc(e.message)}</p>`; } };
+  const an = $("[data-an]", box); if (an) an.onclick = () => run(true);
+  const askQ = async () => { const q = inp.value.trim(); if (!q) return; inp.value = ""; msgs.insertAdjacentHTML("beforeend", `<div class="msg u">${esc(q)}</div><div class="msg a"><span class="cur"></span></div>`); const a = msgs.lastElementChild;
     try { const t = await streamText(`/api/llm/chat/${tid}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ history: hist, question: q }) }, x => { a.innerHTML = md(x) + `<span class="cur"></span>`; msgs.scrollIntoView({ block: "end" }); }); a.innerHTML = md(t); hist.push({ role: "user", content: q }, { role: "assistant", content: t }); } catch (e) { a.textContent = e.message; } };
-  $(".vigchat button", box).onclick = ask; inp.onkeydown = e => { if (e.key === "Enter") ask(); };
+  $(".vigchat button", box).onclick = askQ; inp.onkeydown = e => { if (e.key === "Enter") askQ(); };
   return { run };
 }
 
@@ -556,7 +583,7 @@ async function openTracking(tid, stay) {
   pane.classList.add("open");
   const cur = $("#trkdetail .stp.waiting") || $("#trkdetail .stp.pending"); if (cur) $("#trkdetail .steps").scrollLeft = Math.max(0, cur.offsetLeft - 40);
   $$("#trkdetail [data-i]").forEach(b => b.onclick = async () => { const a = t.recommended_actions[+b.dataset.i]; let ap = storeGet("approver");
-    if (a.requires_approval && !ap) { ap = prompt(`Esta acción la aprueba ${a.approver || "N2"}. ¿Quién la aprueba?`) || ""; if (!ap) return; storeSet("approver", ap); }
+    if (a.requires_approval && !ap) { const r = await ask({ title: "¿Quién lo aprueba?", text: `<b>${esc(a.action.replace(/_/g, " "))}</b> sobre ${esc(a.target)} necesita la aprobación de ${esc(a.approver || "N2")}. Queda registrado con tu nombre.`, fields: [{ label: "Nombre de quien aprueba", placeholder: "Nombre y rol", required: true }], ok: "Aprobar y ejecutar" }); if (!r) return; ap = r[0]; storeSet("approver", ap); }
     const r = await post(`/api/tickets/${tid}/actions`, { index: +b.dataset.i, approver: ap }); toast(`${a.action.replace(/_/g, " ")}: ${r.result}`); S.wfCounts = null; await loadTracking(); });
   vigia($("#trkvig"), tid);
   const row = $(`#trkboard [data-t="${tid}"]`); if (row && !stay) row.scrollIntoView({ block: "nearest" });
@@ -574,7 +601,7 @@ async function simTab(t) {
   if (t === "scen") {
     box.innerHTML = `<div class="qfilters"><span class="qcount">Casos reales de la base de datos. Elige uno y mira cómo actúa la IA.</span></div>` +
       [["ataque", "Ataques reales"], ["ruido", "Ruido habitual"]].map(([k, l]) => `<div class="qfilters"><h4 style="margin:0">${l}</h4></div>` + S.scen.filter(x => x.kind === k).map(x => `<div class="srow" data-sc="${x.id}">${sv(x.severity)}<div><div style="font-weight:560">${esc(x.title)}</div><div class="muted small">${x.n} alerta${x.n > 1 ? "s" : ""} en la base de datos</div></div></div>`).join("")).join("");
-    $$("#simsrc [data-sc]").forEach(r => r.onclick = () => { const sc = S.scen.find(x => x.id === r.dataset.sc); simSet(sc.alert_ids, sc.title); });
+    $$("#simsrc [data-sc]").forEach(r => r.onclick = () => { $$("#simsrc [data-sc]").forEach(x => x.classList.toggle("sel", x === r)); const sc = S.scen.find(x => x.id === r.dataset.sc); simSet(sc.alert_ids, sc.title); });
   }
   if (t === "search") {
     const d = await api("/api/sim/search?n=1");
@@ -755,11 +782,10 @@ const RT = {
     const d = this.d, feed = $("#rt-feed"); const emp = $(".empty", feed); if (emp) emp.remove();
     const tk = d.tickets[a.tk] || {}; const ai = !s0.e;
     feed.insertAdjacentHTML("afterbegin", `<div class="card ${ai ? "ai" : ""}" data-id="${a.id}">${sv(d.sev[s0.s])}<div><div class="ct">${esc(s0.title)}</div>
-      <div class="cm">${fmtHour.format(new Date(a.t * 1000))} · ${esc(d.catalog[a.rule] || a.rule)} · ${esc(tk.id || "")}</div><div class="pipe">${PH_SHORT.map(() => "<i></i>").join("")}</div></div>
+      <div class="cm">${fmtHour.format(new Date(a.t * 1000))} · ${esc(d.catalog[a.rule] || a.rule)} · ${esc(tk.id || "")}</div><div class="pipe">${PH_SHORT.map(() => `<i class="on"></i>`).join("")}</div></div>
       <div class="cv"><b>${VERD[d.ver[s0.v]]}</b>${SEVW[d.sev[s0.s]]}${s0.e ? `<br><span class="tag ink">N2</span>` : ""}</div></div>`);
     const el = feed.firstElementChild; el.onclick = () => this.openAlert(a.id);
     if (S.view !== "realtime" && (s0.e || s0.s >= 3) && Date.now() - (this.lastToast || 0) > 1500) { this.lastToast = Date.now(); toast(`Nueva alerta ${SEVW[d.sev[s0.s]].toLowerCase()}: ${s0.title}`); }
-    const ps = $$(".pipe i", el); const step = this.speed <= 600 ? 70 : 12; ps.forEach((p, i) => setTimeout(() => p.classList.add("on"), i * step));
     while (feed.children.length > 90) feed.lastElementChild.remove();
   },
   recard(a, prev, nx) {
@@ -886,14 +912,14 @@ async function loadDefensa() {
       <td>${VERD[x.verdict]}<div class="small muted">${Math.round(x.confidence * 100)} %</div></td><td>${sv(x.severity)} ${SEVW[x.severity]}<div class="small muted">Prioridad ${x.priority}</div></td>
       <td>${x.escalate ? `<span class="tag ink">Sube al N2</span>` : `<span class="tag">Lo resuelve la IA</span>`}</td>
       <td><button class="tag" data-tk="${esc(x.ticket_id || "")}">${esc(x.ticket_id || "")}</button>${x.related.length ? `<div class="small" style="margin-top:4px">Relacionada con ${x.related.map(r => `<button class="tag line" data-tk="${esc(r.ticket_id)}">${esc(r.ticket_id)}</button>`).join(" ")}<div class="muted">${esc(x.related[0].keys.join(", "))}</div></div>` : ""}</td></tr>`).join("")}</tbody></table>`;
-  $$("table.def tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("[data-tk]")) return; openAlert(it[+tr.dataset.i].alert_id); });
+  $$("table.def tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("[data-tk]")) return; $$("table.def tbody tr").forEach(x => x.classList.toggle("cur", x === tr)); openAlert(it[+tr.dataset.i].alert_id); });
   $$("[data-tk]").forEach(b => b.onclick = e => { e.stopPropagation(); const t = b.dataset.tk; if (t) openTicketInQueue(t); });
   $("#defplay").onclick = () => { G.seen.clear(); G.play = true; guide(0, true); };
   $("#defrep").onclick = () => guideReport();
   if (QS.has("guide") && !S.guideOnce) { S.guideOnce = 1; G.play = true; guide(+QS.get("guide") || 0, true); }
   if (QS.has("informe") && !S.guideOnce) { S.guideOnce = 1; guideReport(); }
   $("#defnotes").onclick = async () => { for (let i = 0; i < it.length; i++) await defNote(i); };
-  $("#defclr").onclick = async () => { if (!confirm("¿Quitar estas alertas de la defensa para cargar otras?")) return; await api("/api/defensa", { method: "DELETE" }); S.wfCounts = null; loadDefensa(); };
+  $("#defclr").onclick = async () => { if (!(await ask({ title: "¿Cargar otras alertas?", text: "Se quitan las alertas de la defensa y sus revisiones. El resto de la web no cambia.", ok: "Quitar y cargar otras" }))) return; await api("/api/defensa", { method: "DELETE" }); S.wfCounts = null; loadDefensa(); };
 }
 async function vigNote(el, aid) {
   if (!el) return; el.innerHTML = `<span class="cur"></span>`;
@@ -1051,6 +1077,22 @@ document.addEventListener("keydown", e => {
   const k = { ArrowRight: "next", ArrowLeft: "prev", " ": "play", Escape: "exit" }[e.key]; if (!k) return;
   e.preventDefault(); e.stopPropagation(); gCmd(k);
 }, true);
+
+
+// ------------------------------------------------------------------------------------------- flechas ↑ ↓ en las listas verticales
+const LISTS = { queue: "#qlist .trow", tracking: "#trkboard .trk-row", investigation: "#ilist .irow", simulator: "#simsrc [data-sc], #simsrc .srow", defensa: "#defbox table.def tbody tr", realtime: "#rt-feed .card" };
+let navAt = 0;
+document.addEventListener("keydown", e => {
+  if (!["ArrowDown", "ArrowUp"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey || $("#modal") || Demo.on) return;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || e.target.isContentEditable) return;
+  if (S.view === "defensa" && !$("#gdbox").hidden) return;
+  const items = $$(LISTS[S.view] || "_"); if (!items.length) return;
+  e.preventDefault(); if (Date.now() - navAt < 90) return; navAt = Date.now();
+  const cur = items.findIndex(x => x.classList.contains("sel") || x.classList.contains("cur"));
+  const nx = items[Math.max(0, Math.min(items.length - 1, cur < 0 ? 0 : cur + (e.key === "ArrowDown" ? 1 : -1)))];
+  if (nx === items[cur]) return;
+  nx.click(); nx.scrollIntoView({ block: "nearest" });
+});
 
 // ------------------------------------------------------------------------------------------- modo demo
 const Demo = { on: false, i: -1, steps: [], cfg: null, t0: 0, st0: 0, paused: false, notes: true, timer: null, gen: 0 };

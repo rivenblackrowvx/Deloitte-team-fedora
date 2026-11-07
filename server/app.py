@@ -508,9 +508,10 @@ def _stream_text(gen, tid=None, save=False):
 
 
 @app.get("/api/llm/analyze/{tid}")
-def llm_analyze(tid: str, refresh: bool = False):
+def llm_analyze(tid: str, cached: bool = False, refresh: bool = True):
+    """Vigía analiza el caso en directo cada vez (nada predefinido). Con ?cached=true devuelve el último análisis guardado."""
     t, ctx = _case(tid)
-    c = None if refresh else llm.cached(tid)
+    c = llm.cached(tid) if cached else None
     if c:
         import time as _t
 
@@ -642,10 +643,11 @@ def workflow_list(filter: str = ""):
         if filter == "approval" and not w["pending_approvals"]:
             continue
         w["phases"] = [{"key": p["key"], "name": p["name"], "status": p["status"]} for p in w["phases"]]
+        w["priority"] = (t.get("priority") or {}).get("score", 0)
         out.append(w)
     rank = {"Esperando aprobación": 0, "Esperando a un analista": 1, "En curso, automático": 2, "Cerrado": 3}
     sev = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4}
-    out.sort(key=lambda w: (rank.get(w["state"], 9), sev.get(w["severity"], 9), w["first_seen"]))
+    out.sort(key=lambda w: (-w["priority"], rank.get(w["state"], 9), sev.get(w["severity"], 9), w["first_seen"]))  # lo más prioritario (0–100) arriba
     return {"items": out, "counts": {k: sum(1 for w in out if w["state"] == k) for k in rank}}
 
 
@@ -694,7 +696,9 @@ def dashboard():
     open_ = [w for w in wfs if w["state"] != "Cerrado"]
     sevs = ["critical", "high", "medium", "low", "informational"]
     rank = {s: i for i, s in enumerate(sevs)}
-    nxt = sorted([w for w in wfs if w["needs_human"]], key=lambda w: (rank[w["severity"]], 0 if w["pending_approvals"] else 1, w["first_seen"]))
+    for w in wfs:
+        w["priority"] = (S["by_ticket"].get(w["ticket_id"], {}).get("priority") or {}).get("score", 0)
+    nxt = sorted([w for w in wfs if w["needs_human"]], key=lambda w: (-w["priority"], rank[w["severity"]], 0 if w["pending_approvals"] else 1, w["first_seen"]))
     ms = [r["triage_ms"] for r in res.values()]
     n = len(res)
     v = {}

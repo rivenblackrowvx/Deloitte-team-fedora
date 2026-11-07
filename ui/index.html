@@ -355,7 +355,7 @@ table.log td{padding:8px 10px;border-bottom:1px solid var(--mist);vertical-align
 .card .cm{font-size:11.5px;color:var(--ash);margin-top:3px}
 .card .cv{text-align:right;font-size:11.5px;white-space:nowrap}
 .card .cv b{display:block;font-size:12.5px}
-.pipe{display:flex;gap:3px;margin-top:6px}.pipe i{width:14px;height:3px;background:var(--fog)}.pipe i.on{background:var(--ink);transition:background .1s}
+.pipe{display:flex;gap:3px;margin-top:6px}.pipe i{width:14px;height:3px;background:var(--fog)}.pipe i.on{background:var(--ink)}
 .card.chg{background:var(--mist)}.card .re{font-size:11.5px;margin-top:4px;font-weight:600}
 .card.sel{outline:2px solid var(--ink);outline-offset:-2px}
 .agg{font-size:12px;color:var(--ash);padding:8px 4px;border-bottom:1px dashed var(--fog)}
@@ -461,6 +461,25 @@ input[type=range]{accent-color:var(--ink)}
 details.pfac{font-size:12px;color:var(--graphite);margin-bottom:8px}details.pfac summary{cursor:pointer}details.pfac div{margin-top:3px}
 .gpri{text-align:right;flex:none!important}.gpri b{display:block;font-stretch:125%;font-weight:700;font-size:40px;line-height:1}.gpri span{font-size:11.5px;color:var(--graphite)}
 .rbar{display:flex;align-items:center;gap:8px}.rbar b{font-stretch:125%;min-width:26px}.rbar i{display:block;height:6px;background:var(--ink);border-radius:2px}.rbar>div{width:80px;height:6px;background:var(--mist);border-radius:2px}
+
+
+/* ---------- ventana de diálogo */
+#modal{position:fixed;inset:0;background:rgba(10,10,10,.4);display:grid;place-items:center;z-index:80;animation:in .18s var(--ease)}
+#modal .box{background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:12px;padding:22px 24px 20px;width:min(480px,92vw)}
+#modal h3{font-stretch:125%;font-weight:700;font-size:19px;margin:0 0 6px}
+#modal p{font-size:13.5px;color:var(--graphite);margin:0 0 6px;line-height:1.5}
+#modal .lbl{display:block;font-size:12px;color:var(--graphite);margin:14px 0 6px}
+#modal input,#modal textarea{width:100%;height:36px;border:1px solid var(--rule);border-radius:6px;padding:0 11px;font:inherit;font-size:13.5px;background:var(--paper);color:var(--ink)}
+#modal textarea{height:76px;padding:9px 11px;resize:vertical}
+#modal input:focus,#modal textarea:focus{outline:none;border-color:var(--ink)}
+#modal .choice{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#modal .choice button{text-align:left;padding:9px 11px;border:1px solid var(--rule);border-radius:6px;font-size:13px;font-weight:600;background:var(--paper);color:var(--ink)}
+#modal .choice button small{display:block;font-weight:400;font-size:11px;color:var(--ash);margin-top:2px}
+#modal .choice button:hover{border-color:var(--ink)}#modal .choice button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}#modal .choice button.on small{color:#cfcfcf}
+#modal .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+#attn .att{grid-template-columns:14px 1fr auto}
+#simsrc [data-sc].sel{background:var(--mist);box-shadow:inset 3px 0 0 var(--ink)}
+table.def tr.cur td{background:var(--mist)}
 
 /* ---------- demo guiada */
 #gdbox{position:absolute;inset:0;background:var(--paper);z-index:5;display:grid;grid-template-rows:auto 1fr;min-height:0}#gdbox[hidden]{display:none}

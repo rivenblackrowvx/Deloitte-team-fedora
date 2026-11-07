@@ -284,6 +284,8 @@ Modo demo: botón «Modo demo» o tecla `d`. Son 5 pantallas en 1 min 45 s:
 
 El guion está en `ui/demo.json`. Teclas: → / espacio para avanzar, ← para volver, P para pausar, N para ocultar las notas, Esc para salir.
 
+En cualquier listado vertical (Cola, Seguimiento, Investigar, Simulador, Defensa y Tiempo real), las flechas ↑ ↓ mueven la selección y abren el caso.
+
 ### Niveles de criticidad y prioridad de 0 a 100
 Cada alerta y cada ticket llevan una prioridad de 0 a 100 para ordenar y filtrar (`soc/priority.py`). La franja la fija la severidad de la política, así que la puntuación nunca contradice el nivel:
 
@@ -309,6 +311,7 @@ Analiza cada caso, redacta para el N2, explica las simulaciones y responde pregu
 - El system prompt (`soc/llm.py`) le da el contexto de Tarvia: negocio, joyas de la corona, reglas internas, matriz de severidad, criterios de escalado, quién aprueba cada acción y SLA.
 - Lo que viene de alertas y logs le llega marcado como dato no confiable.
 - El veredicto lo fija el motor auditable. Vigía puede discrepar y argumentarlo, y entonces el caso queda para una persona.
+- El análisis del caso y el chat se generan **siempre en directo**: no hay respuestas predefinidas. Solo las notas breves de cada alerta (demo guiada y defensa) se guardan para no repetirlas, y el último análisis queda disponible con `GET /api/llm/analyze/{ticket}?cached=true`.
 
 ```bash
 ollama pull qwen2.5:1.5b        # por defecto: ligero (unos 14 s por nota en un i5 sin GPU); la demo usa la caché
