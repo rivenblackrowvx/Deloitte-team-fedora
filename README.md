@@ -22,7 +22,7 @@ Sigue los pasos en orden y no te saltes ninguno. Las versiones están fijadas: m
 | Python | 3.12 (lo instala `uv`, no hace falta tenerlo) |
 | Librerías | las de `requirements.txt` (todas con `==`) |
 | Ollama | 0.40.15 o posterior |
-| Modelo de IA local | `qwen2.5:1.5b` (el modelo por defecto y el de la caché de la demo) |
+| IA generativa | LLM de la UAB `ornith` por API (por defecto, clave en `.env`); plan B local: `qwen2.5:1.5b` en Ollama |
 
 **Requisitos:** `git`, unos 5 GB libres en disco y un navegador (Chrome, Firefox o Edge). En Windows, PowerShell.
 
@@ -53,16 +53,16 @@ hackathon/
 mkdir -p ~/hackathon && cd ~/hackathon
 git clone https://github.com/dttdfr/DTT-UAB-The-Hack
 git -C DTT-UAB-The-Hack checkout 5d75692
-git clone https://github.com/arturmoret/tarvia-soc-ai
+git clone https://github.com/alex60243/Deloitte-team-fedora tarvia-soc-ai
 ```
 ```powershell
 # Windows
 mkdir $HOME\hackathon; cd $HOME\hackathon
 git clone https://github.com/dttdfr/DTT-UAB-The-Hack
 git -C DTT-UAB-The-Hack checkout 5d75692
-git clone https://github.com/arturmoret/tarvia-soc-ai
+git clone https://github.com/alex60243/Deloitte-team-fedora tarvia-soc-ai
 ```
-El repositorio `tarvia-soc-ai` es privado. Para clonarlo, la cuenta de GitHub tiene que estar invitada como colaboradora; si `git` pide usuario, haz antes `gh auth login`.
+El repositorio del equipo es privado. Para clonarlo, la cuenta de GitHub tiene que estar invitada como colaboradora; si `git` pide usuario, haz antes `gh auth login`.
 
 ### 3. Crear el entorno de Python con las librerías exactas
 ```bash
@@ -94,7 +94,21 @@ OK: todo el criterio esperado se cumple
 ```
 Si sale otra cifra, el dataset no está en el commit `5d75692` o no está en la carpeta de al lado (repite el paso 2).
 
-### 5. Instalar la IA local (Ollama) y el modelo
+### 5. Configurar la IA generativa (Vigía)
+**A) LLM de la UAB (recomendado y el que usamos por defecto).** Va rápido, unos 2 s por nota. Necesita internet y la clave del equipo.
+```bash
+# Linux / macOS
+cp .env.example .env
+# Windows: copy .env.example .env
+```
+Abre `.env` y cambia `uth-PON_AQUI_LA_CLAVE_DEL_EQUIPO` por la clave del equipo (empieza por `uth-`; está en la pestaña «Recursos» de vuestra plaza o pídesela a Artur). Comprueba que funciona:
+```bash
+set -a; . ./.env; set +a
+curl -s https://dcc-llm-gw.uab.cat/uabthehack/v1/chat/completions -H "Authorization: Bearer $UTH_KEY" -H "Content-Type: application/json" -d '{"model":"ornith","messages":[{"role":"user","content":"Hola"}],"chat_template_kwargs":{"enable_thinking":false}}'
+```
+Tiene que responder un JSON con `choices`. **El `.env` no se sube nunca a GitHub** (está en `.gitignore`), así que cada uno pone la clave en su ordenador.
+
+**B) Modelo local con Ollama (plan B: sin internet).** Si la API de la UAB no responde, Vigía pasa solo a este modelo. También se puede elegir desde el selector «IA» de la cabecera.
 ```bash
 # Linux, sin sudo (se instala en ~/.local/ollama)
 mkdir -p ~/.local/ollama
@@ -140,8 +154,8 @@ OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/p
 OLLAMA_HOST=http://192.168.1.50:11434 TARVIA_LLM_MODEL=qwen2.5:7b ../.venv/bin/python -m soc.llm --notes
 ```
 
-### 8. (Opcional) Usar un modelo por API en lugar del local
-Vale cualquier proveedor con un endpoint compatible con `/chat/completions` de OpenAI. La clave solo se pasa por variable de entorno; nunca se guarda en el repositorio.
+### 8. (Opcional) Otro proveedor de API
+Vale cualquier proveedor compatible con `/chat/completions` de OpenAI. La clave va siempre en `.env` o en una variable de entorno, nunca en el repositorio.
 ```bash
 TARVIA_LLM_MODE=api TARVIA_LLM_API_BASE=https://api.proveedor.com/v1 TARVIA_LLM_API_KEY=… TARVIA_LLM_API_MODEL=nombre-del-modelo ./run.sh
 ```
@@ -156,7 +170,7 @@ En Windows, cambia `../.venv/bin/python` por `..\.venv\Scripts\python.exe`.
 
 ### Problemas frecuentes
 - **«address already in use» (puertos 8000 u 8080):** ya hay otra copia arrancada. Ciérrala, o abre directamente http://localhost:8080.
-- **«Capa LLM» vacía:** Ollama no está arrancado (`ollama serve`) o falta el modelo (`ollama pull qwen2.5:1.5b`). El resto funciona igual sin él.
+- **«IA» con el punto vacío:** en modo API, falta el `.env` con `UTH_KEY` (paso 5A) o no hay internet. En modo local, Ollama no está arrancado (`ollama serve`) o falta el modelo (`ollama pull qwen2.5:1.5b`). El triaje funciona igual sin IA generativa.
 - **«API simulada» vacía:** no se ha arrancado `mock_soc_api.py`. `run.sh` y `run.ps1` lo arrancan solos si el dataset está en `../DTT-UAB-The-Hack`.
 - **El dataset está en otra carpeta:** indícala con `TARVIA_DATA=/ruta/al/DTT-UAB-The-Hack ./run.sh` (en Windows, `$env:TARVIA_DATA="C:\ruta"`).
 - **Has cambiado algo del dataset y los resultados no cambian:** borra `out/cache/` para que vuelva a indexar.
@@ -178,7 +192,7 @@ La trama también marca lo que ninguna regla detectó.
 | Vista | Para qué |
 |---|---|
 | Tiempo real | Reproduce los 814.471 logs y las 11.061 alertas en orden cronológico, de 3 días/s a tiempo real. **La IA solo ve el pasado**: cada alerta se tría al llegar, con lo ocurrido hasta ese segundo, y se reevalúa cuando llega evidencia nueva. Se puede pausar en cualquier alerta, ir alerta a alerta, saltar en la línea temporal y parar automáticamente (algo que sube al N2, una crítica, un cambio de criterio, una regla o un usuario). Muestra el caudal de logs por fuente, cómo trabaja la IA cada alerta, su criticidad, los incidentes que se van formando y las notas de Vigía |
-| Panel (dashboard) | KPIs (incluidos los casos que esperan tu aprobación), el embudo animado, «Necesita tu atención», incidentes en el tiempo, veredictos y severidad, y qué hace la IA con cada regla |
+| Panel (dashboard) | «Siguiente por prioridad real» con botón para atenderlo, **modo de la IA** (Auto / Asistido / Manual, con efecto real: en Auto la IA ejecuta sola lo que la política permite al N1; en Manual no cierra nada), estado de la IA generativa (latencia y plan B), 12 KPIs (abiertos, críticos, esperando aprobación, escalados, cerradas por la IA, % automático, % falsos positivos, ms de triaje, ritmo, acuerdo IA–analista, acciones, totales), el embudo, «Necesita tu atención», alertas por día, abiertos por severidad, tiempo de triaje frente al SLA, qué decide la IA, incidentes correlados con «Investigar» y qué hace la IA con cada regla |
 | Seguimiento | Cada caso, fase a fase (recepción, comprensión, contexto, enriquecimiento, correlación, veredicto, decisión, contención, investigación y cierre). Muestra qué se ha comprobado, qué falta y si espera a una persona o sigue solo. Al abrir un caso, cada fase con sus comprobaciones, las aprobaciones pendientes y Vigía |
 | Simulador | Ataques reales y ruido de la base de datos, búsqueda por regla o texto, y variaciones «¿y si…?» (origen desde Tor, sin cambio aprobado, bloqueado, texto que manipula a la IA, sin evidencias). Para cada caso: criterios, indicadores, recomendaciones, priorización y comparación con la decisión del analista. «Validar» calcula el acierto y la matriz de confusión frente a los casos revisados (`soc/labels.json`) y a las decisiones que guardan los analistas |
 | Panel (embudo) | El embudo animado: las 11.061 alertas caen al gris (resueltas, agrupadas por motivo) o vuelan en negro a los 12 incidentes del N2. Debajo, los incidentes sobre las 4 semanas (fines de semana en trama, cuando nadie mira la consola) y qué hace la IA con cada regla. Todo es clicable |

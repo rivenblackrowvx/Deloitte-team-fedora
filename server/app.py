@@ -32,7 +32,7 @@ DECISIONS_LOG = os.path.join(OUT, "human_decisions.jsonl")
 app = FastAPI(title="Tarvia SOC · Triaje N1 con IA", version="1.0")
 from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
 app.add_middleware(GZipMiddleware, minimum_size=2048)
-S = {"ds": None, "results": {}, "tickets": [], "by_ticket": {}, "reports": {}, "metrics": {}, "live": {}, "lock": threading.Lock()}
+S = {"ds": None, "results": {}, "tickets": [], "by_ticket": {}, "reports": {}, "metrics": {}, "live": {}, "lock": threading.Lock(), "autonomy": "asistido"}
 
 
 def _load():
@@ -454,7 +454,7 @@ def replay_alert(aid: str, at: str = "arrival"):
 def workflow_list(filter: str = ""):
     out = []
     for t in S["tickets"]:
-        w = WF.build(t, S["results"], S["reports"].get(t["ticket_id"]))
+        w = WF.build(t, S["results"], S["reports"].get(t["ticket_id"]), S["autonomy"])
         if filter == "human" and not w["needs_human"]:
             continue
         if filter == "auto" and w["needs_human"]:
@@ -474,7 +474,93 @@ def workflow_one(tid: str):
     t = S["by_ticket"].get(tid)
     if not t:
         raise HTTPException(404)
-    return WF.build(t, S["results"], S["reports"].get(tid))
+    return WF.build(t, S["results"], S["reports"].get(tid), S["autonomy"])
+
+
+# ------------------------------------------------------------------------------------------- modo de autonomía y dashboard
+def _run_auto_actions():
+    """Modo AUTO: ejecuta las acciones que la política permite al N1 sin aprobación (purgar correo, bloquear IOC)."""
+    n = 0
+    for t in S["tickets"]:
+        done = {(x["action"], x["target"]) for x in t["executed_actions"]}
+        for i, a in enumerate(t["recommended_actions"]):
+            if not a["requires_approval"] and a.get("api") and (a["action"], a["target"]) not in done:
+                execute_action(t["ticket_id"], {"index": i, "approver": ""})
+                n += 1
+    return n
+
+
+@app.get("/api/autonomy")
+def autonomy_get():
+    return {"mode": S["autonomy"], "modes": WF.AUTONOMY}
+
+
+@app.post("/api/autonomy")
+def autonomy_set(body: dict = Body(...)):
+    m = body.get("mode")
+    if m not in WF.AUTONOMY:
+        raise HTTPException(400, "Modo desconocido: auto, asistido o manual")
+    S["autonomy"] = m
+    executed = _run_auto_actions() if m == "auto" else 0
+    return {"mode": m, "description": WF.AUTONOMY[m], "executed": executed}
+
+
+@app.get("/api/dashboard")
+def dashboard():
+    """Todo lo que pinta el panel principal, calculado del estado real (nada fijo)."""
+    import statistics
+    res = S["results"]
+    wfs = [WF.build(t, res, S["reports"].get(t["ticket_id"]), S["autonomy"]) for t in S["tickets"] if not t["ticket_id"].startswith("TKT-LIVE")]
+    open_ = [w for w in wfs if w["state"] != "Cerrado"]
+    sevs = ["critical", "high", "medium", "low", "informational"]
+    rank = {s: i for i, s in enumerate(sevs)}
+    nxt = sorted([w for w in wfs if w["needs_human"]], key=lambda w: (rank[w["severity"]], 0 if w["pending_approvals"] else 1, w["first_seen"]))
+    ms = [r["triage_ms"] for r in res.values()]
+    n = len(res)
+    v = {}
+    for r in res.values():
+        v[r["verdict"]] = v.get(r["verdict"], 0) + 1
+    esc_alerts = sum(len(t["alert_ids"]) for t in S["tickets"] if t["escalation"]["escalate"] and not t["ticket_id"].startswith("TKT-LIVE"))
+    decisions = {
+        "Escalado al N2": esc_alerts,
+        "Ataque bloqueado, sin efecto": sum(1 for r in res.values() if r["verdict"] == "true_positive" and not r["escalation"]["escalate"] and r["facts"].get("blocked_no_effect")),
+        "Campaña purgada y bloqueada": sum(1 for r in res.values() if r["verdict"] == "true_positive" and not r["escalation"]["escalate"] and not r["facts"].get("blocked_no_effect") and r.get("ticket_id") and not S["by_ticket"].get(r["ticket_id"], {}).get("escalation", {}).get("escalate")),
+        "Actividad autorizada": v.get("benign_true_positive", 0),
+        "Falso positivo": v.get("false_positive", 0),
+        "Falta información": v.get("needs_more_info", 0),
+    }
+    labs = SIM.labels()
+    agree = sum(1 for aid, l in labs.items() if aid in res and res[aid]["verdict"] == l.get("verdict"))
+    human = [d for t in S["tickets"] for d in t.get("human_decisions", [])]
+    by_day = {}
+    for r in res.values():
+        day = T.local(T.parse(r["created_at"])).strftime("%Y-%m-%d")
+        d = by_day.setdefault(day, [0, 0])
+        d[0] += 1
+        if S["by_ticket"].get(r.get("ticket_id"), {}).get("escalation", {}).get("escalate"):
+            d[1] += 1
+    acts = [json.loads(l) for l in open(ACTIONS_LOG, encoding="utf-8")] if os.path.exists(ACTIONS_LOG) else []
+    h = S["metrics"]["headline"]
+    return {
+        "autonomy": {"mode": S["autonomy"], "description": WF.AUTONOMY[S["autonomy"]], "modes": WF.AUTONOMY},
+        "next": nxt[0] | {"phases": None} if nxt else None, "next_count": len(nxt),
+        "kpi": {
+            "abiertos": len(open_), "criticos_abiertos": sum(1 for w in open_ if w["severity"] == "critical"),
+            "esperando_aprobacion": sum(1 for w in wfs if w["state"] == "Esperando aprobación"),
+            "esperando_analista": sum(1 for w in wfs if w["needs_human"]),
+            "escalados_n2": sum(1 for w in wfs if w["escalate"] and w["state"] != "Cerrado"),
+            "autocerradas": h["alertas"] - esc_alerts - v.get("needs_more_info", 0), "pct_auto": h["pct_alertas_sin_intervencion"],
+            "pct_fp": round(100 * v.get("false_positive", 0) / max(1, n), 1), "fp": v.get("false_positive", 0),
+            "ms_medio": round(statistics.mean(ms), 1) if ms else 0, "ms_p95": round(sorted(ms)[int(0.95 * len(ms)) - 1], 1) if ms else 0,
+            "alertas_min": round(60 * n / max(0.1, h["segundos_triaje"])), "acuerdo": round(100 * agree / max(1, len(labs)), 1), "validaciones": len(labs) + len(human),
+            "revisiones_humanas": len(human), "acciones": len(acts), "alertas": n, "tickets": h["tickets"],
+        },
+        "severity_open": {s: sum(1 for w in open_ if w["severity"] == s) for s in sevs},
+        "triage_time": {"< 2 ms": sum(1 for x in ms if x < 2), "2–10 ms": sum(1 for x in ms if 2 <= x < 10), "10–50 ms": sum(1 for x in ms if 10 <= x < 50), "> 50 ms": sum(1 for x in ms if x >= 50)},
+        "sla": {k: v["triage"] for k, v in __import__("soc.policy", fromlist=["SLA"]).SLA.items()},
+        "decisions": decisions, "by_day": by_day,
+        "llm": {**_cached_status("llm", llm.available), **{k: llm.STATS[k] for k in ("fallbacks", "last_fallback", "latency_ms")}},
+    }
 
 
 # ------------------------------------------------------------------------------------------- simulador

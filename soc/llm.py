@@ -20,14 +20,34 @@ import requests
 
 from .injection import SAFE_WRAP, wrap
 
+
+def _load_dotenv():
+    """Lee el .env de la raíz del proyecto (no se sube a GitHub). No pisa variables ya definidas."""
+    path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
+
 HOST = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 if not HOST.startswith("http"):
     HOST = "http://" + HOST
 MODEL = os.environ.get("TARVIA_LLM_MODEL", "qwen2.5:1.5b")
 # Modo API (proveedor por decidir): cualquier endpoint compatible con /chat/completions de OpenAI.
 # La clave solo se lee de variables de entorno; nunca se guarda en el repositorio.
-API = {"base": os.environ.get("TARVIA_LLM_API_BASE", "").rstrip("/"), "key": os.environ.get("TARVIA_LLM_API_KEY", ""),
-       "model": os.environ.get("TARVIA_LLM_API_MODEL", "")}
+# Por defecto, el LLM de la UAB para la hackathon (guía del DCC): clave del equipo en UTH_KEY.
+API = {"base": os.environ.get("TARVIA_LLM_API_BASE", "https://dcc-llm-gw.uab.cat/uabthehack/v1").rstrip("/"),
+       "key": os.environ.get("TARVIA_LLM_API_KEY") or os.environ.get("UTH_KEY", ""),
+       "model": os.environ.get("TARVIA_LLM_API_MODEL", "ornith"),
+       "thinking": os.environ.get("TARVIA_LLM_THINKING", "0") == "1"}
 MODE = {"mode": os.environ.get("TARVIA_LLM_MODE", "local")}  # local | api
 
 
@@ -49,7 +69,7 @@ def configure(mode: str | None = None, model: str | None = None):
 
 def config() -> dict:
     return {"mode": MODE["mode"], "local_model": MODEL, "local_host": HOST, "api_base": API["base"], "api_model": API["model"],
-            "api_key_set": bool(API["key"]), "model": current_model()}
+            "api_key_set": bool(API["key"]), "thinking": API["thinking"], "model": current_model(), **STATS}
 CACHE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "out", "llm_cache.json"))
 OPTIONS = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 900}
 
@@ -89,9 +109,18 @@ Termina con una línea exactamente así: ACUERDO: sí|no, y un motivo de una fra
 
 def available() -> dict:
     if MODE["mode"] == "api":
-        ok = bool(API["base"] and API["key"] and API["model"])
-        return {"available": ok, "mode": "api", "host": API["base"], "model": current_model(), "models": [API["model"]] if ok else [],
-                "reason": "" if ok else "Modo API sin configurar: define TARVIA_LLM_API_BASE, TARVIA_LLM_API_KEY y TARVIA_LLM_API_MODEL"}
+        if not (API["base"] and API["key"] and API["model"]):
+            return {"available": False, "mode": "api", "host": API["base"], "model": current_model(), "models": [],
+                    "reason": "Modo API sin clave: copia .env.example a .env y pon la clave del equipo en UTH_KEY"}
+        try:
+            t0 = time.time()
+            r = requests.get(API["base"] + "/models", headers={"Authorization": "Bearer " + API["key"]}, timeout=3)
+            STATS["latency_ms"] = round((time.time() - t0) * 1000)
+            ok = r.ok
+            reason = "" if ok else f"La API responde {r.status_code}: revisa la clave UTH_KEY"
+        except Exception as ex:
+            ok, reason = False, f"La API no responde ({type(ex).__name__}): ¿hay internet?"
+        return {"available": ok, "mode": "api", "host": API["base"], "model": current_model(), "models": [API["model"]] if ok else [], "reason": reason}
     try:
         r = requests.get(HOST + "/api/tags", timeout=1.5)
         models = [m["name"] for m in r.json().get("models", [])]
@@ -179,8 +208,27 @@ def note_context(item: dict) -> str:
 def stream(messages: list[dict], num_predict: int | None = None):
     """Genera el texto del modelo a trozos, en modo local (Ollama) o API (compatible con OpenAI)."""
     if MODE["mode"] == "api":
-        yield from _stream_api(messages, num_predict or OPTIONS["num_predict"])
+        sent = False
+        try:
+            for ch in _stream_api(messages, num_predict or OPTIONS["num_predict"]):
+                sent = True
+                yield ch
+            return
+        except Exception as ex:
+            if sent:
+                raise
+            STATS["fallbacks"] += 1
+            STATS["last_fallback"] = f"{type(ex).__name__} a las {time.strftime('%H:%M:%S')}"
+            yield "*(La API no responde: contesto con el modelo local.)*\n\n"
+        yield from _stream_local(messages, num_predict)
         return
+    yield from _stream_local(messages, num_predict)
+
+
+STATS = {"fallbacks": 0, "last_fallback": "", "latency_ms": None}
+
+
+def _stream_local(messages, num_predict=None):
     opts = dict(OPTIONS, **({"num_predict": num_predict} if num_predict else {}))
     with requests.post(HOST + "/api/chat", json={"model": MODEL, "messages": messages, "stream": True, "options": opts}, stream=True, timeout=(3, 600)) as r:
         r.raise_for_status()
@@ -196,7 +244,11 @@ def stream(messages: list[dict], num_predict: int | None = None):
 
 
 def _stream_api(messages, max_tokens):
-    body = {"model": API["model"], "messages": messages, "stream": True, "temperature": OPTIONS["temperature"], "max_tokens": max_tokens}
+    # Guía del DCC: el modelo razona antes de responder y eso gasta tokens; para respuestas del producto se desactiva.
+    body = {"model": API["model"], "messages": messages, "stream": True, "temperature": OPTIONS["temperature"],
+            "chat_template_kwargs": {"enable_thinking": API["thinking"]}}
+    if not API["thinking"]:
+        body["max_tokens"] = max(max_tokens, 1500)
     with requests.post(API["base"] + "/chat/completions", json=body, headers={"Authorization": "Bearer " + API["key"]}, stream=True, timeout=(5, 300)) as r:
         r.raise_for_status()
         for line in r.iter_lines():

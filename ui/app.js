@@ -40,8 +40,11 @@ function setView(v) {
 $$(".rail button").forEach(b => b.onclick = () => setView(b.dataset.v));
 $("#gsearch").onkeydown = e => { if (e.key === "Enter") { S.f.q = e.target.value; S.sel = null; setView("queue"); } };
 
+$("#llmmode").onchange = async e => { await post("/api/llm/config", { mode: e.target.value }); S.llm = null; const st = await llmStatus(); await loadStatus();
+  toast(st.available ? `Vigía usa ahora ${st.mode === "api" ? "el LLM de la UAB (" + st.model.replace("api:", "") + ")" : st.model + " en Ollama"}` : st.reason); };
 async function loadStatus() {
   const s = S.summary = await api("/api/summary");
+  if (!S.cfg) { S.cfg = await api("/api/llm/config").catch(() => null); if (S.cfg) { $("#llmmode").value = S.cfg.mode; $("#llmmode").options[1].textContent = `IA: local en Ollama (${S.cfg.local_model})`; } }
   $("#st-api").classList.toggle("on", !!s.mock_api); $("#st-llm").classList.toggle("on", !!s.llm);
   $("#st-api").parentElement.title = s.mock_api ? "Conectada: las acciones aprobadas se ejecutan" : "Apagada: arráncala con run.sh";
   return s;
@@ -56,30 +59,54 @@ function countUp(el, to, ms = 1100, pct) {
   requestAnimationFrame(f);
 }
 async function loadOverview() {
-  const [s, ov, wf, acts] = await Promise.all([loadStatus(), S.ov ? Promise.resolve(S.ov) : api("/api/overview"), api("/api/workflow"), api("/api/actions")]);
-  S.ov = ov; const h = s.headline;
-  const waitAp = wf.counts["Esperando aprobación"] || 0, autoRun = wf.counts["En curso, automático"] || 0;
+  const [s, ov, db] = await Promise.all([loadStatus(), S.ov ? Promise.resolve(S.ov) : api("/api/overview"), api("/api/dashboard")]);
+  S.ov = ov; S.db = db; const h = s.headline, k = db.kpi;
+  // Siguiente por prioridad real
+  const n = db.next;
+  $("#nextc").innerHTML = n ? `<span class="k">Siguiente por prioridad real${db.next_count > 1 ? `, y ${db.next_count - 1} más esperando` : ""}</span>
+    <div><div class="t">${sv(n.severity)} ${esc(n.title.split(" ⟶ ").pop())}</div><div class="why">${esc(n.state)} · ${esc(n.next_step)}</div></div><button class="btn" id="nextgo">Atender ahora</button>`
+    : `<span class="k">Siguiente por prioridad real</span><div class="t">Nada pendiente: la IA lo tiene todo resuelto</div>`;
+  if ($("#nextgo")) $("#nextgo").onclick = () => openTracking(n.ticket_id);
+  // Modo de autonomía (cambia de verdad qué se cierra solo y qué ejecuta la IA)
+  const am = db.autonomy;
+  $("#autoc").innerHTML = `<h4 style="margin:0">Modo de la IA</h4><div class="seg">${[["auto", "Auto"], ["asistido", "Asistido"], ["manual", "Manual"]].map(([m, l]) => `<button data-am="${m}" class="${am.mode === m ? "on" : ""}">${l}</button>`).join("")}</div><p>${esc(am.description)} <b>Contención disruptiva: siempre con confirmación humana.</b></p>`;
+  $$("#autoc [data-am]").forEach(b => b.onclick = async () => { const r = await post("/api/autonomy", { mode: b.dataset.am }); toast(`Modo ${b.textContent}${r.executed ? `: la IA ha ejecutado ${r.executed} acciones del N1` : ""}`); loadOverview(); });
+  // Estado de la IA generativa
+  const L = db.llm;
+  $("#aic").innerHTML = `<div><b>IA generativa:</b> ${L.available ? (L.mode === "api" ? `LLM de la UAB (${esc(L.model.replace("api:", ""))})` : `${esc(L.model)} en Ollama`) : "no disponible"}</div>
+    <div>${L.mode === "api" ? `Latencia ${L.latency_ms ?? "—"} ms · plan B: modelo local si la API cae (usado ${L.fallbacks} ${L.fallbacks === 1 ? "vez" : "veces"})` : "Local: sin internet y sin enviar datos fuera"}</div>
+    <div><b>Motor de triaje:</b> determinista y auditable; decide veredicto y criticidad</div><div><b>Analista:</b> ${esc(storeGet("approver") || "sin identificar")}</div>`;
+  // KPIs
   const tiles = [
-    { big: true, html: `<b>${nf(h.alertas)} <small>alertas</small></b><span>en 4 semanas, convertidas en ${h.tickets} tickets</span>` },
-    { v: h.tickets_escalados, l: "incidentes al N2", go: "investigation" },
-    { v: h.alertas_en_tickets_escalados, l: "alertas que ve una persona", go: "queue" },
-    { v: h.pct_alertas_sin_intervencion, l: "resuelto sin humano", pct: true },
-    { v: waitAp, l: "casos esperando tu aprobación", go: "tracking", alert: waitAp > 0 },
-    { v: autoRun, l: "en curso automático", go: "tracking" },
-    { v: acts.length, l: "acciones ejecutadas", go: "actions" },
-    { v: Math.round(h.segundos_total), l: "segundos de triaje" },
+    [k.abiertos, "casos abiertos", "tracking"], [k.criticos_abiertos, "críticos abiertos", "tracking", k.criticos_abiertos > 0], [k.esperando_aprobacion, "esperando tu aprobación", "tracking", k.esperando_aprobacion > 0],
+    [k.escalados_n2, "escalados al N2, abiertos", "investigation"], [k.autocerradas, "alertas cerradas por la IA con su argumento", "queue"], [k.pct_auto, "resuelto sin humano", null, false, "pct"],
+    [k.pct_fp, `falsos positivos (${nf(k.fp)} alertas)`, "queue", false, "pct"], [k.ms_medio, `ms de triaje por alerta (p95 ${k.ms_p95} ms)`, null, false, "dec"], [k.alertas_min, "alertas por minuto de la IA", null],
+    [k.acuerdo, `acuerdo IA–analista (${k.validaciones} validaciones)`, "simulator", false, "pct"], [k.acciones, "acciones ejecutadas", "actions"], [k.alertas, `alertas en 4 semanas, ${k.tickets} tickets`, "queue"],
   ];
-  $("#kpis").innerHTML = tiles.map(t => t.big ? `<div class="kpi big">${t.html}</div>` : `<div class="kpi ${t.alert ? "alert" : ""}" ${t.go ? `data-go="${t.go}"` : ""}><b>0</b><span>${t.l}</span></div>`).join("");
-  $$("#kpis .kpi:not(.big) b").forEach((b, i) => countUp(b, tiles[i + 1].v, 1000, tiles[i + 1].pct));
+  $("#kpis").innerHTML = tiles.map(([v, l, go, hot]) => `<div class="kpi ${hot ? "alert" : ""}" ${go ? `data-go="${go}"` : ""}><b>0</b><span>${esc(l)}</span></div>`).join("");
+  $$("#kpis .kpi b").forEach((b, i) => { const [v, , , , f] = tiles[i]; if (f === "dec") { b.textContent = String(v).replace(".", ","); return; } countUp(b, v, 1000, f === "pct"); });
   $$("[data-go]").forEach(x => x.onclick = () => setView(x.dataset.go));
   $("#ovhead").innerHTML = `Del SIEM a la persona: ${nf(h.alertas)} alertas, ${nf(h.alertas_en_tickets_escalados)} necesitan a alguien`;
-  const att = wf.items.filter(w => w.needs_human).slice(0, 14);
-  $("#attn").innerHTML = att.map(w => `<div class="att" data-t="${w.ticket_id}">${sv(w.severity)}<div><div class="ttl">${esc(w.title.split(" ⟶ ").pop())}</div><div class="why"><b>${esc(w.state)}</b> · ${esc(w.next_step)}</div></div></div>`).join("") || `<div class="empty">Nada pendiente. Todo lo demás lo ha resuelto la IA.</div>`;
+  // Necesita tu atención
+  const wf = await api("/api/workflow?filter=human");
+  $("#attn").innerHTML = wf.items.slice(0, 14).map(w => `<div class="att" data-t="${w.ticket_id}">${sv(w.severity)}<div><div class="ttl">${esc(w.title.split(" ⟶ ").pop())}</div><div class="why"><b>${esc(w.state)}</b> · ${esc(w.next_step)}</div></div></div>`).join("") || `<div class="empty">Nada pendiente. Todo lo demás lo ha resuelto la IA.</div>`;
   $$("#attn .att").forEach(x => x.onclick = () => openTracking(x.dataset.t));
-  renderMix(s);
+  renderWidgets(db);
   Funnel.init(ov);
   renderGantt(); renderRules();
   if (!Demo.on) { if (SYNC) Funnel.collapse(true); else { Funnel.scatter(); setTimeout(() => Funnel.collapse(), 1600); } }
+}
+function renderWidgets(db) {
+  const bar = (l, n, t, gray) => `<div class="b"><span>${l}</span><div class="meter"><i class="${gray ? "gray" : ""}" style="width:${t ? (100 * n / t).toFixed(1) : 0}%"></i></div><span class="n">${nf(n)}</span></div>`;
+  const days = Object.entries(db.by_day).sort(), mx = Math.max(...days.map(([, v]) => v[0]));
+  $("#w-in").innerHTML = `<div class="days">${days.map(([d, [t, e]]) => { const wd = new Date(d + "T12:00:00Z").getUTCDay(); return `<div class="${wd === 0 || wd === 6 ? "we" : ""}" style="height:${(100 * t / mx).toFixed(1)}%" title="${d}: ${t} alertas, ${e} de incidentes del N2"><i style="height:${t ? Math.max(e ? 3 : 0, 100 * e / t).toFixed(1) : 0}%"></i></div>`; }).join("")}</div>
+    <div class="daysax"><span>${fmtDay.format(new Date(days[0][0]))}</span><span>en negro, las de incidentes del N2</span><span>${fmtDay.format(new Date(days[days.length - 1][0]))}</span></div>`;
+  const so = db.severity_open, tso = Object.values(so).reduce((a, b) => a + b, 0) || 1;
+  $("#w-sev").innerHTML = `<div class="bars">${["critical", "high", "medium", "low", "informational"].map(x => bar(SEVW[x], so[x] || 0, tso, x === "low" || x === "informational")).join("")}</div><p class="small muted" style="margin-top:8px">SLA de triaje de la política: crítica ${db.sla.critical}, alta ${db.sla.high}, media ${db.sla.medium}, baja ${db.sla.low}.</p>`;
+  const tt = db.triage_time, ttt = Object.values(tt).reduce((a, b) => a + b, 0);
+  $("#w-sla").innerHTML = `<div class="bars">${Object.entries(tt).map(([l, n]) => bar(l, n, ttt, l !== "> 50 ms")).join("")}</div><p class="small muted" style="margin-top:8px">El SLA más exigente (crítica, ${db.sla.critical}) se cumple con margen: la IA tarda milisegundos y el resto del tiempo queda para la persona.</p>`;
+  const dec = db.decisions, td = Object.values(dec).reduce((a, b) => a + b, 0);
+  $("#w-dec").innerHTML = `<div class="bars">${Object.entries(dec).map(([l, n]) => bar(l, n, td, !/Escalado|Falta/.test(l))).join("")}</div>`;
 }
 function renderMix(s) {
   const v = s.verdicts, tot = Object.values(v).reduce((a, b) => a + b, 0), sev = s.alert_severity;
@@ -194,7 +221,7 @@ function renderGantt() {
   $("#gantt").innerHTML = `<div class="g-axis"><span>Trama: fines de semana, cuando nadie mira la consola</span><div class="ticks">${ticks}</div></div><div class="g-body"><div class="g-shade"><div></div><div class="g-track">${shade}</div></div>` + T.map(t => {
     const pts = (byT[t.i] || []).map(a => `<i class="g-dot ${a[2] >= 4 ? "c" : ""}" style="left:${pct(a[0])}"></i>`).join("");
     const a = Date.parse(t.first) / 1000, b = Date.parse(t.last) / 1000;
-    return `<div class="g-row" data-t="${t.id}" title="${esc(t.title)}"><div class="g-lbl">${sv(t.severity)}<span>${esc(t.title.split(" ⟶ ").pop())}</span></div><div class="g-track"><i class="g-bar" style="left:${pct(a)};width:max(2px,${((b - a) / span * 100).toFixed(2)}%)"></i>${pts}</div></div>`;
+    return `<div class="g-row" data-t="${t.id}" title="${esc(t.title)}"><div class="g-lbl">${sv(t.severity)}<span>${esc(t.title.split(" ⟶ ").pop())}</span><button class="tag inv">Investigar</button></div><div class="g-track"><i class="g-bar" style="left:${pct(a)};width:max(2px,${((b - a) / span * 100).toFixed(2)}%)"></i>${pts}</div></div>`;
   }).join("") + `</div>`;
   $$("#gantt .g-row").forEach(r => r.onclick = () => openIncident(r.dataset.t));
 }
@@ -722,6 +749,7 @@ const RT = {
       <div class="cm">${fmtHour.format(new Date(a.t * 1000))} · ${esc(d.catalog[a.rule] || a.rule)} · ${esc(tk.id || "")}</div><div class="pipe">${PH_SHORT.map(() => "<i></i>").join("")}</div></div>
       <div class="cv"><b>${VERD[d.ver[s0.v]]}</b>${SEVW[d.sev[s0.s]]}${s0.e ? `<br><span class="tag ink">N2</span>` : ""}</div></div>`);
     const el = feed.firstElementChild; el.onclick = () => this.openAlert(a.id);
+    if (S.view !== "realtime" && (s0.e || s0.s >= 3) && Date.now() - (this.lastToast || 0) > 1500) { this.lastToast = Date.now(); toast(`Nueva alerta ${SEVW[d.sev[s0.s]].toLowerCase()}: ${s0.title}`); }
     const ps = $$(".pipe i", el); const step = this.speed <= 600 ? 70 : 12; ps.forEach((p, i) => setTimeout(() => p.classList.add("on"), i * step));
     while (feed.children.length > 90) feed.lastElementChild.remove();
   },

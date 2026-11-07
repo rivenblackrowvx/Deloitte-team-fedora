@@ -41,7 +41,14 @@ def _phase_of(tool: str) -> str:
     return ""
 
 
-def build(ticket: dict, results: dict, report: dict | None) -> dict:
+AUTONOMY = {
+    "auto": "La IA cierra el ruido con su argumento y ejecuta sola las acciones que la política permite al N1 (purgar correo, bloquear IOC). Lo disruptivo sigue necesitando a una persona.",
+    "asistido": "La IA cierra el ruido con su argumento; cualquier acción, incluso las del N1, la lanza una persona con un clic.",
+    "manual": "La IA solo investiga y propone: ningún caso se cierra ni se ejecuta nada sin que una persona lo revise.",
+}
+
+
+def build(ticket: dict, results: dict, report: dict | None, autonomy: str = "asistido") -> dict:
     rs = [results[a] for a in ticket["alert_ids"] if a in results]
     sample = rs[:40]
     checks = {p[0]: {} for p in PHASES}
@@ -115,6 +122,8 @@ def build(ticket: dict, results: dict, report: dict | None) -> dict:
     closed = (not esc and ticket["verdict"] in ("false_positive", "benign_true_positive", "true_positive") and not appr_pending and not auto_pending and ticket["verdict"] != "needs_more_info")
     if esc:
         closed = bool(decided) and not appr_pending
+    if autonomy == "manual" and not decided:
+        closed = False
     add("cierre", "done" if closed else "pending", "IA" if not esc else "N2",
         [{"label": "Cerrado automáticamente con su argumento (revisión diaria en lote)" if closed and not esc else ("Cerrado por el N2" if closed else "Pendiente de cierre"), "status": "done" if closed else "pending", "detail": ""}])
     # Estado global y siguiente paso
@@ -126,6 +135,8 @@ def build(ticket: dict, results: dict, report: dict | None) -> dict:
         state, who = "Esperando aprobación", appr_pending[0].get("approver") or "N2"
     elif waiting:
         state, who = "Esperando a un analista", "N2" if esc else "Analista N1"
+    elif autonomy == "manual":
+        state, who = "Esperando a un analista", "Analista N1"
     else:
         state, who = "En curso, automático", "IA"
     if appr_pending:
