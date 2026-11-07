@@ -304,7 +304,7 @@ def rmm(ctx):
     ctx.link("host:" + (host or "").upper(), "user:" + u)
     if rip:
         ctx.link("ip:" + rip)
-    ctx.verdict("true_positive", 0.9, f"Control remoto no autorizado de {host} con {tool.split()[0]} desde {ev.get('remote_country') or ipp.get('country')}")
+    ctx.verdict("true_positive", 0.9, f"Control remoto no autorizado de {host} con {(tool.split() or ["una herramienta"])[0]} desde {ev.get('remote_country') or ipp.get('country')}")
     ctx.r.summary = (f"{u} descargó e instaló {tool} en {host} y recibió una sesión entrante con control remoto desde {ev.get('remote_country')} ({rip}), sin ticket de IT. "
                      f"Durante la sesión se lanzó {ev.get('child_processes')}." + (f" El portátil comparte red con los TPV de la tienda {store['tienda']}." if store else ""))
     ctx.action("isolate_host", host, "Control remoto activo por un tercero no autorizado")
@@ -340,14 +340,16 @@ def miner(ctx):
     sus, extra, net, hot = _context_host(ctx, host, 24, 48) if host else ([], [], [], [])
     ctx.fact("executed"); ctx.fact("malicious_code"); ctx.fact("persistence", bool(ev.get("persistence")))
     ctx.link("host:" + (host or "").upper())
-    ctx.verdict("true_positive", 0.97, f"{host} comprometido vía {open_v[0]['id'] if open_v else 'exploit'}: minero de Monero con persistencia")
+    blob = " ".join(str(v) for v in ev.values()).lower() + " " + " ".join(f["finding"].lower() for f in ctx.r.findings)
+    coin = "Monero" if ("xmr" in blob or "monero" in blob) else "criptomonedas"
+    ctx.verdict("true_positive", 0.97 if open_v else 0.9, f"{host} comprometido vía {open_v[0]['id'] if open_v else 'un vector sin determinar'}: minero de {coin}" + (" con persistencia" if ev.get("persistence") else ""))
     ctx.r.summary = (f"{host} ejecuta {ev.get('process')} al {ev.get('cpu_pct_avg')}% de CPU conectado a un pool de minería (puerto {ev.get('stratum_port')}). "
                      f"Cadena: {ev.get('parent_chain')}; persistencia: {ev.get('persistence')}. "
                      + (f"El servidor tiene {open_v[0]['id']} sin parchear y está expuesto a Internet." if open_v else ""))
     ctx.action("isolate_server", host, "Servidor comprometido (RCE + minero)")
     ctx.action("block_ioc", ", ".join(ctx.ips() + ctx.domains()), "Pool de minería y servidor de descarga")
-    ctx.action("manual", f"parchear {open_v[0]['id'] if open_v else 'la vulnerabilidad'} y retirar {host} de Internet; rotar credenciales/secretos guardados en Jenkins", "Erradicación", requires_approval=True)
-    ctx.question("¿Qué credenciales y secretos guardaba Jenkins (despliegues, AWS, Git)? Hay que darlos por expuestos.")
+    ctx.action("manual", f"parchear {open_v[0]['id'] if open_v else 'la vulnerabilidad'} y retirar {host} de Internet; rotar credenciales/secretos guardados en " + ("Jenkins" if "jenkins" in (host or "").lower() or "integración continua" in str((a or {}).get("business_service", "")).lower() else host or "el servidor"), "Erradicación", requires_approval=True)
+    ctx.question(f"¿Qué credenciales y secretos guardaba {host or 'el servidor'} (despliegues, nube, repositorios)? Hay que darlos por expuestos.")
 
 
 @investigator("UC-EDR-007")
@@ -365,7 +367,7 @@ def shadow_delete(ctx):
     sus, extra, net, hot = _context_host(ctx, host, 24, 24) if host else ([], [], [], [])
     parent_hash = None
     for e in ctx.tk.logs("host:" + (host or "").upper(), ctx.t - 2 * C.H, ctx.t, "edr_events", quiet=True):
-        if e.get("process_name", "").lower() == str(ev.get("parent", "")).split()[0].lower() and e.get("sha256"):
+        if e.get("process_name", "").lower() == (str(ev.get("parent", "")).split() or [""])[0].lower() and e.get("sha256"):
             parent_hash = e["sha256"]
     if parent_hash:
         ctx.link("sha:" + parent_hash.lower())

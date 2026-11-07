@@ -159,8 +159,8 @@ def dns_tunnel(ctx):
         signals.append(f"solo {clients} cliente(s) en toda la red")
     if age is not None and age < 60:
         signals.append(f"dominio de {age} días")
-    if ev.get("local_time"):
-        signals.append(f"de madrugada ({ev.get('local_time')})")
+    if T.is_night_or_weekend(ctx.t):
+        signals.append(f"de madrugada o en fin de semana ({ev.get('local_time') or T.human_local(ctx.t)})")
     sus = Hn.suspicious_host_activity(ctx, h, ctx.t - 6 * C.D, ctx.t + 6 * C.H, label="implante en el equipo origen") if h else []
     for e, s, w, m in sus[:4]:
         ctx.find("edr_events", e["event_id"], f"{T.human_local(e['timestamp'])} {e.get('process_name')}: {'; '.join(w)} — {str(e.get('command_line') or (e.get('details') or {}).get('description') or '')[:90]}", "malicious")
@@ -214,7 +214,7 @@ def ti_ip(ctx):
         ctx.find("edr_events", e["event_id"], f"{T.human_local(e['timestamp'])} {e.get('parent_name') or ''}→{e.get('process_name')}: {'; '.join(w)}", "malicious")
     fw = [e for e in ctx.rel if e.get("_src") == "firewall"]
     allowed = any(e.get("action") == "allow" for e in fw) or ev.get("action") == "allow"
-    ctx.link("ip:" + ip, "host:" + (h or "").upper())
+    ctx.link("ip:" + str(ip or ""), "host:" + (h or "").upper())
     if tip.get("reputation") == "malicious" and allowed:
         ctx.fact("access_confirmed")
         if sus:
@@ -358,7 +358,7 @@ def ot_access(ctx):
         ctx.reason(f"Acceso desde {src} con la regla temporal {ev.get('firewall_rule')} dentro de {c.id} «{c.titulo}» ({c.as_dict()['inicio_local']}–{c.as_dict()['fin_local']} local).")
         ctx.fact("authorized_by", f"{c.id} {c.titulo}")
         ctx.verdict("benign_true_positive", 0.93, f"Mantenimiento OT autorizado desde {src} ({c.id})")
-        ctx.r.summary = f"El fabricante del clasificador accedió a los PLC desde JUMP01 durante el mantenimiento aprobado {c.id}."
+        ctx.r.summary = f"{src} accedió a la red OT durante el mantenimiento aprobado {c.id} («{c.titulo}»: {c.detalle})."
         ctx.action("notify", "Responsable de Operaciones", "Confirmar el fin del mantenimiento y retirar la regla temporal OT-MAINT-TEMP", requires_approval=False)
         return
     ctx.fact("ot"); ctx.fact("access_confirmed")

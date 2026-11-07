@@ -312,37 +312,43 @@ def build_report(ticket: dict, results: dict[str, dict], ds) -> dict:
 
 
 def _root_cause(rs, ds):
+    """Causa raíz a partir de lo comprobado en cada alerta del incidente: ninguna frase se afirma sin el hecho que la respalda."""
     parts = []
     for r in sorted(rs, key=lambda r: r["created_at"]):
-        rid = r["rule_id"]
-        if rid in ("UC-EML-002", "UC-EML-003") and "Correo con adjunto/enlace malicioso no bloqueado" not in parts:
-            parts.append("Correo con adjunto/enlace malicioso no bloqueado por la pasarela (veredicto inicial limpio o sospechoso pero entregado)")
-        if rid == "UC-EDR-001" and r["facts"].get("executed"):
-            parts.append("El EDR solo detectó (detected_only) la ejecución del malware y no la bloqueó")
+        rid, f, tp = r["rule_id"], r["facts"], r["verdict"] == "true_positive"
+        if not tp:
+            continue
+        fnd = " ".join(x["finding"] for x in r.get("findings") or []).lower()
+        if rid in ("UC-EML-002", "UC-EML-003"):
+            parts.append("Correo con adjunto o enlace malicioso entregado: la pasarela de correo no lo bloqueó")
+        if rid == "UC-EDR-001" and f.get("executed") and not f.get("blocked_no_effect"):
+            parts.append("El EDR detectó la ejecución del malware pero no la bloqueó")
         if rid == "UC-EDR-006":
-            parts.append("Servidor expuesto a Internet con vulnerabilidad crítica sin parchear")
-        if rid == "UC-DEV-001" and r["verdict"] == "true_positive":
-            parts.append("Dependency confusion: el build resolvió un paquete interno desde el registro público y tenía secretos de AWS en el entorno")
-        if rid == "UC-IDP-002" and r["facts"].get("access_confirmed"):
-            parts.append("Cuenta de servicio con contraseña débil/de temporada y excluida de MFA, accesible por VPN")
-        if rid == "UC-IDP-003":
-            parts.append("MFA por push sin number matching: el usuario aprobó tras el bombardeo")
-        if rid == "UC-WEB-002" and r["facts"].get("access_confirmed"):
-            parts.append("API de login de la app sin captcha y reutilización de contraseñas por los clientes")
-        if rid == "UC-VPN-001" and r["verdict"] == "true_positive":
-            parts.append("Credenciales (y TOTP) del proveedor comprometidas; la cuenta no está restringida a la IP corporativa del proveedor")
-        if rid in ("UC-DLP-001", "UC-DLP-002") and r["verdict"] == "true_positive":
-            parts.append("Empleada saliente con acceso completo al CRM; la DLP está en modo auditoría y no bloquea")
+            cves = [x["event_id"] for x in r.get("findings") or [] if x.get("source") == "vulnerabilidades"]
+            parts.append(f"Servidor con {', '.join(cves)} sin parchear" + (" y expuesto a Internet" if "expuesto a internet" in fnd else "") if cves else "Compromiso de servidor por un vector sin determinar")
+        if rid == "UC-DEV-001":
+            parts.append("Dependency confusion: el build resolvió un paquete interno desde el registro público" + (", con secretos accesibles en el entorno" if f.get("credential_theft") else ""))
+        if rid == "UC-IDP-002" and f.get("access_confirmed"):
+            weak = [u for u in (r.get("affected") or {}).get("users", []) if (ds.user(u) or {}).get("mfa_method") in ("", None, "none")]
+            parts.append("Contraseña adivinada por password spraying" + (f" en una cuenta sin MFA ({', '.join(weak)})" if weak else ""))
+        if rid == "UC-IDP-003" and f.get("access_confirmed"):
+            parts.append("MFA por notificación push: el usuario aprobó tras el bombardeo")
+        if rid == "UC-WEB-002" and f.get("access_confirmed"):
+            parts.append("Contraseñas de clientes reutilizadas de otras filtraciones; el login no frenó a tiempo el credential stuffing")
+        if rid == "UC-VPN-001":
+            parts.append("Credenciales del proveedor usadas desde fuera de su red; la cuenta no está restringida a la IP corporativa del proveedor")
+        if rid in ("UC-DLP-001", "UC-DLP-002") and (f.get("personal_data_exfil") or f.get("access_confirmed")):
+            parts.append("Datos sacados de la organización sin que la DLP lo bloqueara" + (" (la DLP solo audita)" if "audit" in fnd else ""))
         if rid == "UC-EDR-005":
-            parts.append("Herramienta de acceso remoto no autorizada instalada por el usuario en una red de tienda plana compartida con los TPV")
-        if rid in ("UC-AI-001", "UC-AI-002") and "Vela" not in " ".join(parts):
-            parts.append("El prompt de sistema de Vela contiene información interna (códigos de empleado) que el modelo acaba revelando")
+            parts.append("Herramienta de acceso remoto no autorizada en el equipo")
+        if rid in ("UC-AI-001", "UC-AI-002") and f.get("access_confirmed"):
+            parts.append("El modelo del asistente reveló información interna de su prompt de sistema")
     seen, out = set(), []
     for p in parts:
         if p not in seen:
             seen.add(p)
             out.append(p)
-    return ". ".join(out) + "." if out else "Pendiente de determinar por N2."
+    return ". ".join(out) + "." if out else "Pendiente de determinar por N2: ninguna alerta del incidente prueba por sí sola el vector de entrada."
 
 
 def _eradication(ticket, rs):

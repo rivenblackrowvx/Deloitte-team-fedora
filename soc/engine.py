@@ -6,6 +6,7 @@ traza. La capa LLM opcional (soc/llm.py) redacta y revisa, pero no puede saltars
 """
 from __future__ import annotations
 
+import re
 import time
 
 from . import injection as INJ
@@ -78,10 +79,73 @@ def triage(alert: dict, tk: Toolkit) -> Assessment:
         ctx.reason("La alerta contiene un intento de manipulación: se anula el cierre como benigna y se marca true_positive.")
         ctx.verdict("true_positive", max(r.confidence, 0.85))
 
+    # 5) Puerta de evidencia: lo que no se puede respaldar con datos no se afirma
+    evidence_gate(ctx)
+
     finalize(ctx)
     r.trace = [s.to_dict() for s in tk.trace]
     r.triage_ms = round((time.perf_counter() - t_start) * 1000, 1)
     return r
+
+
+SUCCESS_FACTS = ("executed", "malicious_code", "access_confirmed", "credential_theft", "persistence", "personal_data_exfil", "fraud")
+FACT_ES = {"executed": "ejecución", "malicious_code": "código malicioso", "access_confirmed": "acceso confirmado", "credential_theft": "robo de credenciales",
+           "persistence": "persistencia", "personal_data_exfil": "datos personales fuera", "fraud": "fraude"}
+_HOLE = re.compile(r"\bNone\b|\bnan\b|«\s*»|\(\s*\)")  # un campo que no venía en la alerta
+_HOLE_TITLE = re.compile(_HOLE.pattern + r"|\S\s{2,}\S|\s[,:;]")  # en un título, dos espacios = un valor vacío
+
+
+def _fill(text: str, title: bool = False) -> str:
+    t = re.sub(r"\bNone\b|\bnan\b", "(no consta)", str(text or ""))
+    t = re.sub(r"«\s*»", "«(sin dato)»", t)
+    t = re.sub(r"\s*\(\s*\)", "", t)
+    if title:
+        t = re.sub(r"(\S)\s{2,}(\S)", r"\1 (no consta) \2", t)
+        t = re.sub(r"\s+([,:;])", r" (no consta)\1", t)
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+
+def evidence_gate(ctx: Ctx):
+    """Un investigador no puede afirmar lo que los datos no respaldan.
+
+    - Sin evidencia en la alerta y sin ningún evento que la respalde: «falta información» y decide una persona.
+    - Hechos graves (ejecución, acceso, robo de credenciales…) sin ningún evento que los respalde: se retiran y quedan
+      como «afirmado por el SIEM, sin verificar».
+    - Textos con huecos (un campo que no venía en la alerta): se dice «no consta» y se pide completarlo.
+    """
+    r, a = ctx.r, ctx.a
+    # Solo cuenta como respaldo un evento que exista en los logs (no un texto copiado de la propia alerta)
+    verified = bool(ctx.rel) or any(f.get("event_id") and ctx.tk.ds.event(f["event_id"]) for f in r.findings)
+    if not a.get("evidence") and not verified and r.verdict != "needs_more_info":
+        claimed = r.title or r.rule_name
+        for k in SUCCESS_FACTS:
+            r.facts.pop(k, None)
+        r.facts.pop("blocked_no_effect", None); r.facts.pop("noise_floor", None)
+        ctx.reason(f"Puerta de evidencia: la alerta no trae evidencia y ningún evento de los logs la respalda, así que no se puede sostener «{_fill(claimed)}».")
+        ctx.verdict("needs_more_info", min(r.confidence or 0.4, 0.4), f"{r.rule_name}: sin evidencia en la alerta ni eventos que la respalden")
+        r.summary = (f"El SIEM disparó «{r.rule_name}», pero la alerta llega sin evidencia ni eventos relacionados y las consultas no encuentran nada que la confirme. "
+                     "Sin datos, la IA no decide: lo revisa una persona.")
+        r.recommended_actions = [x for x in r.recommended_actions if not x["requires_approval"] and x["action"] not in ("close", "tune_rule")]
+        ctx.question("Pedir al SIEM los eventos de la alerta o revisarla a mano: sin evidencia no hay veredicto.")
+        r.pattern = r.pattern_label = ""
+        r.reasoning = [_fill(x) for x in r.reasoning]
+        return
+    if not verified:
+        unv = [k for k in SUCCESS_FACTS if r.facts.get(k)]
+        if unv:
+            for k in unv:
+                r.facts.pop(k)
+            r.facts["unverified_claims"] = [FACT_ES[k] for k in unv]
+            ctx.reason("Afirmado por la alerta y no verificado en los logs (no cuenta para la severidad): " + ", ".join(FACT_ES[k] for k in unv) + ".")
+            ctx.question("Verificar en los logs " + ", ".join(FACT_ES[k] for k in unv) + ": la alerta lo afirma, pero ningún evento lo respalda.")
+            if r.verdict == "true_positive":
+                r.confidence = min(r.confidence, 0.7)
+    holes = ([1] if _HOLE_TITLE.search(r.title or "") else []) + [x for x in [r.summary] + r.reasoning if _HOLE.search(x or "")]
+    if holes:
+        r.title, r.summary = _fill(r.title, title=True), _fill(r.summary)
+        r.reasoning = [_fill(x) for x in r.reasoning]
+        ctx.question("Faltan datos en la alerta (aparecen como «no consta»): completarlos antes de cerrar el caso.")
+        r.confidence = min(r.confidence, 0.75)
 
 
 def normalize(alert: dict, ds) -> dict:

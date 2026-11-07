@@ -175,12 +175,13 @@ def vela(ctx):
     if blocked and not leaks:
         ctx.fact("blocked_no_effect")
     ctx.reason("Ataque al asistente: " + "; ".join(signals) + ".")
-    title = "Prompt injection contra Vela " + ("con fuga de información interna (códigos de descuento de empleado)" if leaks else "bloqueada, sin fuga")
+    codes = sorted({c for e in leaks for c in re.findall(r"\b[A-Z]{4,}[0-9]{0,4}\b", str(e.get("response_summary", ""))) if not c.isalpha() or len(c) >= 8})
+    title = "Prompt injection contra Vela " + ((f"con fuga de información interna ({', '.join(codes[:3])})" if codes else "con fuga de información interna") if leaks else "bloqueada, sin fuga")
     ctx.verdict("true_positive", 0.93 if leaks or foreign or other_sessions else 0.75, title)
     ctx.r.summary = (f"Desde {ip}, con la sesión del cliente {auth_c}, alguien intentó manipular a Vela: " + "; ".join(signals) + ". "
                      + ("El guardarraíl bloqueó las órdenes directas, pero el modelo reveló información interna en un mensaje que no disparó alerta." if leaks else "Los controles funcionaron."))
     if leaks:
-        ctx.action("manual", "rotar/desactivar los códigos internos filtrados (EMPLEADO30, STAFFXMAS) y sacarlos del prompt de sistema", "Información interna filtrada por el modelo", requires_approval=True)
+        ctx.action("manual", f"rotar o desactivar lo filtrado ({', '.join(codes) if codes else 'la información interna que reveló el modelo'}) y sacarlo del prompt de sistema", "Información interna filtrada por el modelo", requires_approval=True)
         ctx.action("manual", f"bloquear la cuenta de cliente {auth_c} y las sesiones de Vela desde {ip}", "RB-07: fuga → bloquear sesión y cuenta", requires_approval=True)
     ctx.action("block_ioc", f"IP {ip}", "Origen de los ataques al asistente")
     ctx.action("notify", "Responsable de IA", "Revisar guardarraíles y el contenido del prompt de sistema", requires_approval=False)

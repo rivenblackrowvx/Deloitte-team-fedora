@@ -43,9 +43,11 @@ def key_new_asn(ctx):
         if a:
             ctx.link("host:" + a["hostname"].upper())
             ctx.reason(f"Hasta ahora la clave solo se usaba desde {a['hostname']} ({src}).")
-    ua = str(ev.get("user_agent", ""))
-    signals = [f"primer uso desde {ip} ({ipp.get('as_org')} {ipp.get('country')}{', ' + ', '.join(ipp.get('tags')) if ipp.get('tags') else ''})"]
-    if "kali" in ua.lower() or C.SUSPICIOUS_UA.search(ua):
+    ua = str(ev.get("user_agent", "") or next((e.get("userAgent") for e in calls if e.get("userAgent")), ""))
+    new_src = bool(ip) and ip not in ips_before
+    signals = [f"{'primer uso' if new_src else 'uso'} desde {ip} ({ipp.get('as_org') or 'ASN desconocido'} {ipp.get('country') or ''}{', ' + ', '.join(ipp.get('tags')) if ipp.get('tags') else ''})"]
+    offensive = "kali" in ua.lower() or bool(C.SUSPICIOUS_UA.search(ua))
+    if offensive:
         signals.append(f"user agent de herramienta ofensiva ({ua})")
     recon = [n for n in names if n in ("GetCallerIdentity", "ListBuckets", "ListUsers", "ListRoles", "ListAccessKeys")]
     if recon:
@@ -53,13 +55,32 @@ def key_new_asn(ctx):
     persist = [n for n in names if n in ("CreateUser", "CreateAccessKey", "AttachUserPolicy", "PutUserPolicy", "CreateLoginProfile")]
     if persist:
         signals.append("persistencia: " + ", ".join(persist)); ctx.fact("persistence")
-    ctx.fact("access_confirmed"); ctx.fact("credential_theft")
-    ctx.reason("Clave cloud usada desde fuera: " + "; ".join(signals) + ".")
-    ctx.verdict("true_positive", 0.96, f"Clave AWS de {ident} robada y usada desde {ipp.get('country') or ip} con Kali")
-    ctx.r.summary = f"La access key {akid} de {ident}, que solo usaba el runner de CI, aparece desde {ip} ({ipp.get('as_org')}) con aws-cli de Kali haciendo {', '.join(ev.get('calls') or names[:5])}. " + ("Después crea identidades persistentes." if persist else "")
-    ctx.action("disable_access_key", akid, "Clave comprometida (avisar a Tecnología: rompe los despliegues de la tienda hasta rotarla)")
-    ctx.action("block_ioc", f"IP {ip}", "Origen del uso de la clave")
-    ctx.question("¿Cómo salió la clave del entorno de CI? Revisar builds recientes (dependencias que lean AWS_*).")
+    anon = [t for t in (ipp.get("tags") or []) if t.lower() in ("tor", "vpn comercial", "hosting", "proxy residencial")]
+    tip_bad = (C.ip_profile(ctx, ip) or {}).get("malicious") if ip else False
+    for e in calls[:2]:
+        ctx.find("cloudtrail", e["event_id"], f"{T.human_local(e['timestamp'])} {e.get('eventName')} desde {e.get('sourceIPAddress')} ({str(e.get('userAgent'))[:40]})")
+    where_before = ", ".join((ctx.ds.asset(x) or {}).get("hostname", x) for x in sorted(ips_before)) or "ningún origen previo registrado"
+    if not (offensive or persist or (recon and (anon or tip_bad)) or tip_bad):
+        # Solo un origen nuevo: puede ser un portátil o una VPN nueva. No se puede afirmar que la clave está robada.
+        ctx.reason(f"La clave de {ident} se usó desde un origen nuevo ({signals[0]}), pero sin herramienta ofensiva, sin reconocimiento desde un origen anónimo y sin crear identidades. "
+                   f"Hasta ahora se usaba desde: {where_before}.")
+        ctx.verdict("needs_more_info", 0.5, f"Clave AWS de {ident} usada desde un origen nuevo ({ipp.get('country') or ip}) sin actividad sospechosa: confirmar con su responsable")
+        ctx.r.summary = f"La access key {akid} de {ident} aparece desde {ip} ({ipp.get('as_org') or 'ASN desconocido'}), un origen nuevo, con {ua or 'un cliente sin identificar'}. No hace nada sospechoso. Hay que confirmar con quien gestiona {ident} si es un uso legítimo."
+        ctx.action("notify", "Director de Tecnología (responsable de la identidad)", f"Confirmar si el uso de {akid} desde {ip} es legítimo", requires_approval=False)
+        ctx.question(f"¿Es legítimo el uso de la clave {akid} desde {ip}?")
+        return
+    if calls:
+        ctx.fact("access_confirmed")  # CloudTrail registra las llamadas con la clave
+    ctx.fact("credential_theft")
+    ctx.reason("Clave cloud usada desde fuera: " + "; ".join(signals) + f". Hasta ahora se usaba desde: {where_before}.")
+    ctx.verdict("true_positive", 0.96 if (offensive and (persist or recon)) else 0.85,
+                f"Clave AWS de {ident} usada desde {ipp.get('country') or ip}" + ((" con Kali Linux" if "kali" in ua.lower() else " con una herramienta ofensiva") if offensive else "") + (" para crear identidades persistentes" if persist else "") + (" haciendo reconocimiento" if recon and not persist else ""))
+    ctx.r.summary = (f"La access key {akid} de {ident}, que hasta ahora se usaba desde {where_before}, aparece desde {ip} ({ipp.get('as_org') or 'ASN desconocido'})"
+                     + (f" con {ua}" if ua else "") + f" haciendo {', '.join(ev.get('calls') or names[:5]) or 'llamadas sin detallar'}. " + ("Después crea identidades persistentes." if persist else ""))
+    ctx.action("disable_access_key", akid, "Clave comprometida (avisar a Tecnología: rompe lo que la use, p. ej. los despliegues, hasta rotarla)")
+    if ip:
+        ctx.action("block_ioc", f"IP {ip}", "Origen del uso de la clave")
+    ctx.question("¿Cómo salió la clave? Revisar dónde se usa (builds recientes, dependencias que lean AWS_*).")
 
 
 @investigator("UC-CLD-002")

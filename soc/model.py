@@ -111,7 +111,7 @@ class Ctx:
 
     def link(self, *keys):
         for k in keys:
-            if k and k not in self.r.links:
+            if k and not k.endswith(":") and not k.endswith(":NONE") and not k.endswith(":None") and k not in self.r.links:
                 self.r.links.append(k)
 
     def question(self, q):

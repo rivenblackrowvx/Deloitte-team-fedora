@@ -57,16 +57,18 @@ hackathon/
 mkdir -p ~/hackathon && cd ~/hackathon
 git clone https://github.com/dttdfr/DTT-UAB-The-Hack
 git -C DTT-UAB-The-Hack checkout 5d75692
-git clone https://github.com/alex60243/Deloitte-team-fedora tarvia-soc-ai
+git clone https://github.com/arturmoret/tarvia-soc-ai
 ```
 ```powershell
 # Windows
 mkdir $HOME\hackathon; cd $HOME\hackathon
 git clone https://github.com/dttdfr/DTT-UAB-The-Hack
 git -C DTT-UAB-The-Hack checkout 5d75692
-git clone https://github.com/alex60243/Deloitte-team-fedora tarvia-soc-ai
+git clone https://github.com/arturmoret/tarvia-soc-ai
 ```
-El repositorio del equipo es privado. Para clonarlo, la cuenta de GitHub tiene que estar invitada como colaboradora; si `git` pide usuario, haz antes `gh auth login`.
+El código está en `arturmoret/tarvia-soc-ai`, que es privado. Para clonarlo, tu cuenta de GitHub tiene que haber **aceptado la invitación** de colaborador: llega por correo o aparece en https://github.com/arturmoret/tarvia-soc-ai/invitations. Si `git` pide usuario, haz antes `gh auth login`.
+
+Comprobación: dentro de `tarvia-soc-ai` tiene que haber un `requirements.txt`. Si la carpeta sale vacía, has clonado otro repositorio. Hasta que alguien suba el código a `alex60243/Deloitte-team-fedora`, ese repositorio está vacío y no sirve para este paso.
 
 ### 3. Crear el entorno de Python con las librerías exactas
 ```bash

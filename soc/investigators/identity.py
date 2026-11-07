@@ -91,7 +91,7 @@ def impossible_travel(ctx):
     mobile_egress = "private relay" in (ipp.get("as_org", "") or "").lower() or "microsoft" in (ipp.get("as_org", "") or "").lower()
     if (known_dev or compliant) and benign_infra:
         why = "salida de red del móvil corporativo (Private Relay/VPN del operador)" if mobile_egress else "dispositivo corporativo conocido y conforme"
-        ctx.reason(f"El segundo login viene de {why}: {ipp.get('as_org')} {ipp.get('country')}, dispositivo {dev} {'(visto antes)' if known_dev else ''} conforme, sin acciones posteriores. La geolocalización de la IP de salida no es la ubicación real del usuario.")
+        ctx.reason(f"El segundo login viene de {why}: {ipp.get('as_org')} {ipp.get('country')}, dispositivo {dev}{' (visto antes)' if known_dev else ''} conforme, sin acciones posteriores. La geolocalización de la IP de salida no es la ubicación real del usuario.")
         ctx.verdict("false_positive", 0.9, f"Falso viaje imposible de {u}: {('salida de red del móvil corporativo en ' + str(ipp.get('country'))) if mobile_egress else 'dispositivo conocido'}")
         ctx.pattern("egress:" + (ipp.get("asn") or "") + ("|known" if known_dev else ""), f"Viaje imposible por la IP de salida del móvil corporativo ({ipp.get('as_org', '')[:40]})" if mobile_egress else "Viaje imposible con dispositivo conocido y conforme")
         ctx.r.summary = f"Login de {u} desde {prev.get('city')} y, minutos después, desde {cur.get('city')} con el mismo dispositivo corporativo conforme ({dev}). La segunda IP es {ipp.get('as_org')}: es la salida de red del móvil, no un desplazamiento."
@@ -140,13 +140,13 @@ def password_spraying(ctx):
         whos = sorted({norm_user(e.get('user_upn') or e.get('user')) for e in successes})
         ctx.verdict("true_positive", 0.95, f"Password spraying {'desde Tor ' if 'Tor' in tags else ''}contra la {app or 'IdP'} con acceso correcto a {', '.join(whos)}")
         ctx.r.summary = (f"Entre {T.human_local(ctx.t - dt.timedelta(minutes=int(ev.get('window_min') or 15)))} y {T.human_local(ctx.t)} hubo {ev.get('failed_attempts')} fallos contra {ev.get('distinct_accounts')} cuentas desde {len(ips)} IPs ({', '.join(tags) or 'externas'}), "
-                         f"todos con la misma contraseña de temporada. {len(successes)} intento(s) acertaron: {', '.join(whos)}.")
+                         + (f"con el patrón de contraseña «{ev.get('password_pattern')}». " if ev.get("password_pattern") else "") + f"{len(successes)} intento(s) acertaron: {', '.join(whos)}.")
         for w in whos:
             ctx.action("disable_user" if w.startswith("svc_") else "reset_password", w, "Contraseña adivinada en el spraying")
             ctx.action("revoke_sessions", w, "Sesión abierta por el atacante")
         for ip in ips:
             ctx.action("block_ioc", f"IP {ip}", "Origen del spraying")
-        ctx.action("manual", "forzar cambio de contraseñas que sigan el patrón de temporada (Otono2026!)", "Prevención", requires_approval=True)
+        ctx.action("manual", f"forzar el cambio de las contraseñas que sigan el patrón «{ev.get('password_pattern')}»" if ev.get("password_pattern") else "forzar el cambio de las contraseñas de las cuentas atacadas", "Prevención", requires_approval=True)
         return
     blocked = "bloquead" in proto.lower() or "legacy" in proto.lower() or "lockout" in proto.lower()
     ctx.reason(f"{ev.get('failed_attempts')} fallos desde {', '.join(ips)} ({proto or 'protocolo no indicado'}) y 0 éxitos" + ("; la política bloquea la autenticación heredada" if blocked else "") + ".")
@@ -212,7 +212,7 @@ def anon_login(ctx):
     ipp = C.ip_profile(ctx, ip)
     sig = _signins(ctx)
     vpn = [e for e in ctx.rel if e.get("_src") == "vpn"]
-    ctx.link("user:" + u, "ip:" + ip)
+    ctx.link("user:" + str(u or ""), "ip:" + str(ip or ""))
     is_service = bool(user and user.get("account_type") == "service")
     if is_service:
         ctx.reason(f"{u} es una cuenta de servicio" + (" excluida de MFA (riesgo aceptado)" if u in P.MFA_EXCLUDED else "") + f"; no debería iniciar sesión interactiva desde {', '.join(ipp.get('tags') or [ip])}.")
@@ -495,18 +495,35 @@ def vendor_vpn(ctx):
         signals.append(f"durante la sesión saltan en {', '.join(dsts)}: {', '.join(sorted({a['rule_id'] + ' ' + a['rule_name'] for a in co}))}")
         for a in co:
             ctx.link("alert:" + a["alert_id"])
+    vendor = rule.get("corp_asn_hint") or u
+    anon = [t for t in (ipp.get("tags") or []) if t.lower() in ("tor", "vpn comercial", "hosting", "proxy residencial")]
+    night = 0 <= lt.hour < 7
+    when_txt = "de madrugada" if night else "fuera de su ventana contractual" if out_of_window else "en horario"
+    dst_txt = f"contra {', '.join(dsts)}" if dsts else "sin tráfico de la sesión en el firewall"
+    if conn:
+        ctx.fact("access_confirmed")  # la conexión VPN consta en los logs
+    strong = bool(co) or not only_allowed or (out_of_window and not vendor_asn) or bool(anon) or bool(disc and int(disc.get("bytes") or 0) > 10e6)
+    if not strong:
+        # Solo un origen nuevo, en horario, sin nada más: no se puede afirmar un compromiso. Lo confirma una persona con el proveedor.
+        ctx.reason(f"Acceso de {u} {when_txt} desde un origen que no es el habitual ({'; '.join(signals) or 'sin más señales'}), sin alertas en el destino, "
+                   f"sin destinos fuera de lo permitido y sin transferencias grandes. No hay base para afirmar un compromiso.")
+        ctx.verdict("needs_more_info", 0.55, f"Acceso VPN de {u} {when_txt} desde un origen nuevo ({ip}), sin otra señal: confirmar con {vendor}")
+        ctx.r.summary = (f"{u} conectó por VPN {T.human_local(t_conn)} desde {ip} ({ev.get('src_asn') or ipp.get('as_org') or 'ASN desconocido'}), un origen que no es el habitual. "
+                         f"No hay nada más sospechoso en la sesión ({dst_txt}). Hay que confirmar con {vendor} si fue su personal.")
+        ctx.action("notify", f"{vendor} (proveedor) y Responsable de Logística", "Confirmar por teléfono si el acceso es suyo", requires_approval=False)
+        ctx.question(f"¿Ha reconocido {vendor} esta conexión desde {ip}?")
+        return
     ctx.reason("Acceso del proveedor sospechoso: " + "; ".join(signals) + ". El MFA TOTP aprobado no lo descarta: el atacante puede tener el secreto TOTP o la sesión del proveedor.")
-    ctx.fact("access_confirmed")
     # Seguridad según la evidencia: con alertas en el destino durante la sesión es un ataque; sin ellas, queda pendiente de
     # que el proveedor confirme si fue su personal.
     ctx.verdict("true_positive", 0.9 if co else 0.8 if not vendor_asn and out_of_window else 0.7,
-                f"Credenciales del proveedor {u} usadas desde {ipp.get('country') or ip} ({ev.get('src_asn')}) de madrugada contra {', '.join(dsts) or 'WMS01'}")
-    ctx.r.summary = (f"{u} conectó por VPN {ev.get('local_time')} desde {ip} ({ev.get('src_asn')}, {ipp.get('country')}), un origen distinto de las oficinas de Logisoft, "
-                     f"y abrió RDP contra {', '.join(dsts) or 'WMS01'}. " + (f"Movió ~{int(disc.get('bytes')) / 1e6:.0f} MB. " if disc else "") +
-                     "Hay que confirmar con Logisoft por teléfono si fue su personal.")
-    ctx.action("disable_user", u, "Cuenta de proveedor usada desde un origen no habitual. Aviso: corta el soporte del WMS; coordinar con Logística y con Logisoft")
+                f"Credenciales del proveedor {u} usadas desde {ipp.get('country') or ip} ({ev.get('src_asn') or ipp.get('as_org') or 'ASN desconocido'}) {when_txt} {dst_txt}")
+    ctx.r.summary = (f"{u} conectó por VPN {T.human_local(t_conn)} desde {ip} ({ev.get('src_asn') or ipp.get('as_org') or 'ASN desconocido'}, {ipp.get('country') or '?'}), un origen distinto del habitual de {vendor}, "
+                     + (f"y abrió sesión contra {', '.join(dsts)}. " if dsts else "sin tráfico de la sesión en el firewall. ") + (f"Movió ~{int(disc.get('bytes')) / 1e6:.0f} MB. " if disc else "") +
+                     f"Hay que confirmar con {vendor} por teléfono si fue su personal.")
+    ctx.action("disable_user", u, f"Cuenta de proveedor usada desde un origen no habitual. Aviso: corta el soporte de {vendor}; coordinar con su responsable")
     ctx.action("revoke_sessions", u, "Sesión VPN activa del atacante")
     if ip:
         ctx.action("block_ioc", f"IP {ip}", "Origen no habitual del proveedor")
-    ctx.action("notify", "Logisoft (proveedor) y Responsable de Logística", "Verificar por teléfono si los accesos nocturnos son suyos; rotar credenciales y TOTP", requires_approval=False)
-    ctx.question("¿Ha reconocido Logisoft estas conexiones? Restringir la cuenta a la IP corporativa del proveedor.")
+    ctx.action("notify", f"{vendor} (proveedor) y Responsable de Logística", "Verificar por teléfono si los accesos son suyos; rotar credenciales y TOTP", requires_approval=False)
+    ctx.question(f"¿Ha reconocido {vendor} estas conexiones? Restringir la cuenta a la IP corporativa del proveedor.")
