@@ -629,15 +629,18 @@ def _stream_text(gen, tid=None, save=False, on_done=None):
 
 
 @app.get("/api/llm/analyze/{tid}")
-def llm_analyze(tid: str, cached: bool = False, refresh: bool = True):
-    """Vigía analiza el caso en directo cada vez (nada predefinido). Con ?cached=true devuelve el último análisis guardado."""
+def llm_analyze(tid: str, cached: bool = False, refresh: bool = True, brief: bool = False):
+    """Vigía analiza el caso en directo cada vez (nada predefinido). Con ?cached=true devuelve el último análisis guardado.
+    Con ?brief=true, la versión corta que abre el chat de cada alerta en la demo (qué ha pasado, por qué y qué recomienda)."""
     t, ctx = _case(tid)
-    c = llm.cached(tid) if cached else None
+    key = tid + ("|chat" if brief else "")
+    c = llm.cached(key) if cached else None
     if c:
         return _cached_resp(c)
     if not llm.available()["available"]:
         raise HTTPException(503, llm.available()["reason"])
-    return _stream_text(llm.stream(llm.analyze_messages(ctx)), tid, save=True, on_done=lambda txt: _vigia_check(tid, txt, "análisis del caso"))
+    return _stream_text(llm.stream(llm.analyze_messages(ctx, brief), num_predict=500 if brief else None), key, save=True,
+                        on_done=lambda txt: _vigia_check(tid, txt, "análisis del caso"))
 
 
 @app.post("/api/llm/chat/{tid}")

@@ -1049,7 +1049,7 @@ function gCmd(c) {
   if (c === "play") { G.play = !G.play; return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
   if (c === "exp") { document.body.classList.toggle("gexp"); return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
   if (c === "report") return guideReport();
-  if (c === "exit") { if (Demo.on) return demoStop(); ++G.run; $("#gdbox").hidden = true; return loadDefensa(); }
+  if (c === "exit") { if (G.ctl) G.ctl.abort(); if (Demo.on) return demoStop(); ++G.run; $("#gdbox").hidden = true; return loadDefensa(); }
 }
 const ckHTML = c => `<div class="gk ${c.state}"><span class="st ${c.state}" aria-hidden="true">${GST[c.state][0]}</span><div><div class="t">${c.n}. ${esc(c.title)} <span class="sw">${GST[c.state][1]}</span>${c.reduces ? ` <span class="tag line">Lo explica</span>` : ""}</div>
   <div class="g">${esc(c.guide)}</div><div class="l">${esc(c.line)}</div>${c.datum ? `<div class="d">${esc(c.datum)}</div>` : ""}</div></div>`;
@@ -1071,6 +1071,47 @@ function wireReview(x) {
     if (k === "undo") post({ clear: true });
   });
 }
+// Columna derecha de cada alerta en la demo: un chat con Vigía. Al entrar, Vigía escribe en directo su análisis (qué ha pasado,
+// por qué y qué recomienda) y luego se le puede preguntar cualquier cosa. La conversación de cada alerta se recuerda en esta sesión.
+const GCHATS = {};
+async function vigChatPanel(box, x) {
+  if (G.ctl) G.ctl.abort();
+  const ctl = G.ctl = new AbortController(), tid = x.ticket_id, st = await llmStatus();
+  if (ctl.signal.aborted || !box.isConnected) return;
+  const conv = GCHATS[x.alert_id] || (GCHATS[x.alert_id] = { msgs: [], hist: [], done: false, run: 0 });
+  box.innerHTML = `<div class="gch-h"><h4>Vigía, la IA del SOC</h4><span class="tag">${esc(llmLabel(st))}</span></div><div class="gch-m"></div>
+    <div class="vigchat gch-in"><input placeholder="Pregúntale lo que quieras sobre este caso"><button class="btn solid">Enviar</button></div>`;
+  const m = $(".gch-m", box), inp = $("input", box);
+  const add = (role, html) => { m.insertAdjacentHTML("beforeend", `<div class="msg ${role}">${html}</div>`); return m.lastElementChild; };
+  const down = () => { m.scrollTop = m.scrollHeight; };
+  const stream = (url, opts, el) => streamText(url, { ...opts, signal: ctl.signal }, t => { el.innerHTML = md(t) + `<span class="cur"></span>`; down(); });
+  conv.msgs.forEach(([r, h]) => add(r, h)); down();
+  if (conv.done !== true) {  // primer mensaje: el análisis, escrito ahora
+    const run = ++conv.run, el = add("a", `<span class="cur"></span>`);
+    try {
+      let t;
+      try { t = await stream(`/api/llm/analyze/${tid}?brief=true`, {}, el); }
+      catch (e) { if (e.name === "AbortError") throw e; t = await stream(`/api/llm/analyze/${tid}?brief=true&cached=true`, {}, el); }  // sin IA: el último guardado, y se dice
+      const html = md(t) + savedLabel(streamText.cached);
+      el.innerHTML = html; down();
+      if (run === conv.run) { conv.msgs.push(["a", html]); conv.hist.push({ role: "user", content: "Analiza este caso." }, { role: "assistant", content: t }); conv.done = true; }
+    } catch (e) {
+      if (e.name === "AbortError") return;
+      el.innerHTML = `<p class="small">Vigía no está disponible ahora (${esc(e.message)}). El triaje de la izquierda no depende de ella.</p>`;
+    }
+  }
+  const ask = async () => {
+    const q = inp.value.trim(); if (!q) return; inp.value = "";
+    conv.msgs.push(["u", esc(q)]); add("u", esc(q));
+    const el = add("a", `<span class="cur"></span>`); down();
+    try {
+      const t = await stream(`/api/llm/chat/${tid}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ history: conv.hist, question: q }) }, el);
+      el.innerHTML = md(t); conv.msgs.push(["a", md(t)]); conv.hist.push({ role: "user", content: q }, { role: "assistant", content: t });
+    } catch (e) { if (e.name !== "AbortError") el.textContent = e.message; }
+    down();
+  };
+  $("button", box).onclick = ask; inp.onkeydown = e => { if (e.key === "Enter") ask(); };
+}
 async function guide(i = 0, reload) {
   const run = ++G.run;  // si mientras llega la alerta se sale o se pide otra, esta ya no se pinta
   if (!G.items.length || reload) { try { G.items = (await api("/api/defensa/demo")).items; } catch (e) { return toast(e.message); } }
@@ -1086,9 +1127,9 @@ async function guide(i = 0, reload) {
       <h4>Lo que dice el SIEM</h4><p class="small">${esc(raw.description || raw.title || x.rule_name)}</p>
       <div id="gsum"></div>
       <details class="sec"><summary class="small dim" style="cursor:pointer">Ver la alerta tal como llegó</summary><pre class="mono gpre">${esc(JSON.stringify(raw, null, 1))}</pre></details>
-      <div class="gchat" id="gchat"></div></section>
+      <h4 style="margin-top:22px">Lo que consulta la IA</h4><p class="small muted" style="margin:-4px 0 10px">Consultas a los datos de Tarvia hechas en local; llevan el nombre del endpoint equivalente de la API simulada.</p><div class="trace" id="gtr"></div></section>
     <section><div id="gres"></div><h4 style="margin-top:22px">El checklist de un N1, hecho por la IA</h4><div id="gck"></div><div id="gcalc"></div></section>
-    <section><h4>Lo que consulta la IA</h4><p class="small muted" style="margin:-4px 0 10px">Consultas a los datos de Tarvia hechas en local; llevan el nombre del endpoint equivalente de la API simulada.</p><div class="trace" id="gtr"></div><div id="gvig" class="gvig"></div></section>`;
+    <section class="gchatcol" id="gchatcol"></section>`;
   // Todo de golpe, sin animación: quien lo usa a diario no tiene que esperar a que se vaya pintando
   $("#gck").innerHTML = x.checks.map(ckHTML).join("");
   $("#gtr").innerHTML = x.trace.map(stepHTML).join("");
@@ -1108,14 +1149,13 @@ async function guide(i = 0, reload) {
   wireReview(x);
   $("#gsum").innerHTML = `<h4>Lo que ha averiguado la IA</h4><p class="gs"><b>${esc(x.title)}</b>. ${esc(x.summary)}</p>${x.injection ? `<span class="tag line">Intentaba manipular a la IA</span>` : ""}${x.dataset_twin ? `<p class="small muted">Ya estaba en el dataset (${esc(x.dataset_twin.alert_id)}, ${esc(x.dataset_twin.ticket_id)}).</p>` : ""}`;
   gBar(`Alerta ${G.i + 1} de ${G.items.length}`);
-  vigNote($("#gvig"), x.alert_id);
-  vigChat($("#gchat"), x.ticket_id, x.title);
+  vigChatPanel($("#gchatcol"), x);
   if (SYNC || Demo.on) return;  // capturas, o dentro del Modo demo (allí manda la demo): sin avance automático
   if (!(await gw(12000, run))) return;
   if (G.i < G.items.length - 1) guide(G.i + 1); else guideReport();
 }
 async function guideReport() {
-  ++G.run; G.rep = true; G.play = false;
+  ++G.run; G.rep = true; G.play = false; if (G.ctl) G.ctl.abort();
   let hs = {};
   try { [G.items, hs] = await Promise.all([api("/api/defensa/demo").then(d => d.items), api("/api/summary").then(d => d.headline).catch(() => ({}))]); } catch (e) { return toast(e.message); }
   G.items.forEach((_, k) => G.seen.add(k));

@@ -320,8 +320,16 @@ def store(tid: str, text: str):
         _CMEM[path]["mtime"] = os.path.getmtime(path)
 
 
-def analyze_messages(ctx: str):
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": ctx + "\n\n" + ANALYZE}]
+CHAT_INTRO = """Preséntale este caso al analista como primer mensaje de un chat, en Markdown y en como mucho 180 palabras, en este orden:
+**Qué ha pasado:** dos o tres frases con lo esencial (quién, qué equipo o cuenta, cuándo) y los IDs de evento que lo prueban.
+**Por qué esta criticidad:** una o dos frases.
+**Qué te recomiendo:** una lista corta de acciones, diciendo quién aprueba cada una.
+Termina con una línea exactamente así: ACUERDO: sí|no, y un motivo de una frase."""
+
+
+def analyze_messages(ctx: str, brief: bool = False):
+    """Análisis del caso: el completo (por apartados) o, con brief, el primer mensaje del chat de la demo."""
+    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": ctx + "\n\n" + (CHAT_INTRO if brief else ANALYZE)}]
 
 
 def chat_messages(ctx: str, history: list[dict], question: str):
