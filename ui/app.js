@@ -457,6 +457,7 @@ async function loadLive() {
   $$("#samples .srow").forEach(r => r.onclick = () => { $("#ta").value = JSON.stringify(S.samples[+r.dataset.s], null, 1); runLive(); });
   $("#file").onchange = async e => { $("#ta").value = await e.target.files[0].text(); };
   $("#go").onclick = runLive;
+  if (!$("#livechat").children.length) vigChat($("#livechat"), null);
   S.siemSig = null; siemTick();
 }
 
@@ -477,7 +478,8 @@ async function siemTick() {
   if (sig !== S.siemSig) { S.siemSig = sig; siemRender(d); }
   const top = items.find(x => x.triaged);  // sigue la última si nadie ha elegido otra hace poco
   const idle = !S.liveBusy && !$("#livetrace").children.length;  // nada abierto en el centro: se muestra la última del SIEM
-  if (top && !S.liveBusy && ((fresh.some(x => x.alert_id === top.alert_id) && Date.now() - (S.siemPick || 0) > 60000) || (idle && !S.siemSel))) siemOpen(top.alert_id);
+  const chatting = Date.now() - (S.chatAt || 0) < 60000;
+  if (top && !S.liveBusy && !chatting && ((fresh.some(x => x.alert_id === top.alert_id) && Date.now() - (S.siemPick || 0) > 60000) || (idle && !S.siemSel))) siemOpen(top.alert_id);
 }
 function siemRender(d) {
   const items = d.items || [];
@@ -498,6 +500,7 @@ async function siemOpen(aid) {
   $("#liveverdict").insertAdjacentHTML("afterbegin", `<div class="small muted" style="margin-bottom:10px">En el SIEM: ${esc(sa.rule_name || "")} · ${SEVW[sa.severity] || ""}${sa._score != null ? ` · criticidad ${sa._score}/100` : ""}</div>`);
   $("#liveverdict").insertAdjacentHTML("beforeend", `<section class="sec" style="margin-top:16px"><h4>Vigía</h4><div class="defnote" id="livevig"></div></section>`);
   vigNote($("#livevig"), aid);
+  vigChat($("#livechat"), a.ticket_id, a.title);
 }
 setInterval(siemTick, 2000);
 function parseAlerts(txt) {
@@ -524,6 +527,7 @@ async function runLive() {
     }
     $("#livestate").innerHTML = `${list.length > 1 ? list.length + " alertas investigadas" : "Alerta investigada"} en ${ms} ms y agrupada${list.length > 1 ? "s" : ""} en ${r.tickets.length} ticket${r.tickets.length > 1 ? "s" : ""}. Arriba, la traza${list.length > 1 ? " de la primera" : ""}.`;
     renderLiveVerdict(a, r);
+    vigChat($("#livechat"), a.ticket_id, a.title);
   } catch (e) { toast("No se pudo investigar: " + e.message); $("#livestate").textContent = "La investigación ha fallado. Revisa que el JSON tenga al menos rule_id."; }
   $("#scan").classList.remove("on"); S.liveBusy = false; $("#go").disabled = false;
 }
@@ -577,6 +581,22 @@ const savedLabel = c => c ? `<p class="small muted" style="margin-top:6px">Texto
 const disagrees = t => /acuerdo:\s*no/i.test(t || "");
 const llmLabel = st => !st.available ? (st.mode === "api" ? "IA generativa no disponible" : "Ollama apagado") : st.mode === "api" ? st.model.replace("api:", "") + " · LLM de la UAB" : st.model + " en Ollama";
 async function llmStatus() { if (!S.llm || Date.now() - S.llmAt > 15000) { S.llm = await api("/api/llm/status").catch(() => ({ available: false, reason: "Sin conexión con el servidor" })); S.llmAt = Date.now(); } return S.llm; }
+// Chat con Vigía sobre un caso: el mismo de Seguimiento, para «En directo» y para cada alerta de la demo
+function vigChat(box, tid, about) {
+  if (!box) return;
+  if (tid && box.dataset.tid === tid) return;  // mismo caso: se conserva la conversación
+  box.dataset.tid = tid || "";
+  box.innerHTML = `<h4 style="margin:0 0 4px">Pregunta a Vigía</h4><div class="small muted" style="margin-bottom:6px">${tid ? "Sobre " + esc(about || tid) : "Abre una alerta para preguntar sobre ella."}</div>
+    <div class="vcmsgs"></div><div class="vigchat"><input placeholder="Pregunta a Vigía sobre este caso" ${tid ? "" : "disabled"}><button class="btn" ${tid ? "" : "disabled"}>Preguntar</button></div>`;
+  if (!tid) return;
+  const msgs = $(".vcmsgs", box), inp = $("input", box), hist = [];
+  const ask = async () => { const q = inp.value.trim(); if (!q) return; inp.value = ""; S.chatAt = Date.now();
+    msgs.insertAdjacentHTML("beforeend", `<div class="msg u">${esc(q)}</div><div class="msg a"><span class="cur"></span></div>`); const a = msgs.lastElementChild; msgs.scrollTop = msgs.scrollHeight;
+    try { const t = await streamText(`/api/llm/chat/${tid}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ history: hist, question: q }) }, x => { a.innerHTML = md(x) + `<span class="cur"></span>`; msgs.scrollTop = msgs.scrollHeight; });
+      a.innerHTML = md(t); hist.push({ role: "user", content: q }, { role: "assistant", content: t }); S.chatAt = Date.now(); }
+    catch (e) { a.textContent = e.message; } };
+  $("button", box).onclick = ask; inp.onkeydown = e => { if (e.key === "Enter") ask(); };
+}
 async function vigia(box, tid) {
   const st = await llmStatus();
   box.innerHTML = `<div class="wh"><h4>Vigía, la IA del SOC</h4><span class="tag">${esc(llmLabel(st))}</span></div>
@@ -1065,7 +1085,8 @@ async function guide(i = 0, reload) {
       <dl class="gent">${entRows(raw.entities)}</dl>
       <h4>Lo que dice el SIEM</h4><p class="small">${esc(raw.description || raw.title || x.rule_name)}</p>
       <div id="gsum"></div>
-      <details class="sec"><summary class="small dim" style="cursor:pointer">Ver la alerta tal como llegó</summary><pre class="mono gpre">${esc(JSON.stringify(raw, null, 1))}</pre></details></section>
+      <details class="sec"><summary class="small dim" style="cursor:pointer">Ver la alerta tal como llegó</summary><pre class="mono gpre">${esc(JSON.stringify(raw, null, 1))}</pre></details>
+      <div class="gchat" id="gchat"></div></section>
     <section><div id="gres"></div><h4 style="margin-top:22px">El checklist de un N1, hecho por la IA</h4><div id="gck"></div><div id="gcalc"></div></section>
     <section><h4>Lo que consulta la IA</h4><p class="small muted" style="margin:-4px 0 10px">Consultas a los datos de Tarvia hechas en local; llevan el nombre del endpoint equivalente de la API simulada.</p><div class="trace" id="gtr"></div><div id="gvig" class="gvig"></div></section>`;
   // Todo de golpe, sin animación: quien lo usa a diario no tiene que esperar a que se vaya pintando
@@ -1088,6 +1109,7 @@ async function guide(i = 0, reload) {
   $("#gsum").innerHTML = `<h4>Lo que ha averiguado la IA</h4><p class="gs"><b>${esc(x.title)}</b>. ${esc(x.summary)}</p>${x.injection ? `<span class="tag line">Intentaba manipular a la IA</span>` : ""}${x.dataset_twin ? `<p class="small muted">Ya estaba en el dataset (${esc(x.dataset_twin.alert_id)}, ${esc(x.dataset_twin.ticket_id)}).</p>` : ""}`;
   gBar(`Alerta ${G.i + 1} de ${G.items.length}`);
   vigNote($("#gvig"), x.alert_id);
+  vigChat($("#gchat"), x.ticket_id, x.title);
   if (SYNC || Demo.on) return;  // capturas, o dentro del Modo demo (allí manda la demo): sin avance automático
   if (!(await gw(12000, run))) return;
   if (G.i < G.items.length - 1) guide(G.i + 1); else guideReport();
