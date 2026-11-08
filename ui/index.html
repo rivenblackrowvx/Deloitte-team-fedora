@@ -497,7 +497,7 @@ table.def tr.cur td{background:var(--mist)}
 .gent{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:16px 0 18px;font-size:13px}.gent dt{color:var(--graphite)}.gent dd{margin:0;font-size:12.5px;word-break:break-all}
 .gs{font-size:14px;margin:0 0 8px}#gsum{margin-top:16px;animation:stepin .4s var(--ease) both}#gsum:empty{display:none}
 .gpre{white-space:pre-wrap;font-size:11.5px;margin-top:8px;max-height:320px;overflow:auto}
-.gk{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid var(--fog);animation:stepin .35s var(--ease) both}
+.gk{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid var(--fog)}
 .st{width:22px;height:22px;display:grid;place-items:center;border-radius:5px;font-size:12px;font-weight:700;line-height:1}
 .st.crit{background:var(--ink);color:var(--paper)}.st.warn{border:2px solid var(--ink)}.st.ok{border:1px solid var(--rule);color:var(--graphite)}.st.na{border:1px dotted var(--ash);color:var(--ash)}
 .gk .t{font-weight:600;font-size:13.5px}.gk .sw{font-weight:400;font-size:11.5px;color:var(--ash);margin-left:4px}
@@ -505,14 +505,15 @@ table.def tr.cur td{background:var(--mist)}
 .gk .g{display:none;font-size:12px;color:var(--graphite);font-style:italic;margin-top:1px}body.gexp .gk .g{display:block}
 .gk.na .l{color:var(--ash)}
 .gscale{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:18px}
-.gscale .c{display:flex;flex-direction:column;gap:5px}.gscale .c i{height:16px;border:1px solid var(--rule);border-radius:3px;transition:background .25s,border-color .25s}
+.gscale .c{display:flex;flex-direction:column;gap:5px}.gscale .c i{height:16px;border:1px solid var(--rule);border-radius:3px}
 .gscale .c span{font-size:11.5px;color:var(--ash)}.gscale .c.on span{color:var(--ink);font-weight:600}
 .gscale .c.on i{border-color:var(--ink)}.gscale .c.on.informational i{border-style:dotted}.gscale .c.on.low i{background:#c9c9c9;border-color:#c9c9c9}
 .gscale .c.on.medium i{background:var(--dots)}.gscale .c.on.high i{box-shadow:inset 0 0 0 3px var(--ink)}.gscale .c.on.critical i{background:var(--ink)}
-.gverd{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;border:1px solid var(--ink);border-radius:10px;margin-top:14px;animation:stepin .4s var(--ease) both}
+.gverd{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;border:1px solid var(--ink);border-radius:10px;margin-top:14px}
+#gdbox .step{animation:none}  /* la guía de Defensa sale de golpe, sin animaciones */
 .gverd .sv{width:22px;height:22px;margin-top:4px}.gverd .gv{font-stretch:125%;font-weight:700;font-size:20px}.gverd>div{flex:1}.gverd .conf{margin:8px 0 0}
 .gtime{margin:10px 0 0;color:var(--graphite)}
-.gdec{margin-top:14px;animation:stepin .4s var(--ease) both}.gwho{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600;font-size:13.5px}
+.gdec{margin-top:14px}.gwho{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600;font-size:13.5px}
 .gacts{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px;font-size:13px}.gacts li{display:flex;gap:8px;align-items:flex-start}.gacts i{width:12px;height:12px;border:1px solid var(--ink);border-radius:2px;flex:none;margin-top:3px}
 .grev{margin-top:12px;padding-top:12px;border-top:1px solid var(--fog)}.grno{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.grno select,.grno input{height:30px;border:1px solid var(--rule);border-radius:5px;padding:0 8px;background:var(--paper);color:var(--ink);font:inherit;font-size:12.5px}.grno input{flex:1;min-width:140px}
 .gvig{margin-top:14px;font-size:13px;border-top:1px solid var(--fog);padding-top:12px}.gvig:empty{display:none}

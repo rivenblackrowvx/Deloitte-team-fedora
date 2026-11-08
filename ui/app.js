@@ -961,10 +961,8 @@ const defNote = i => vigNote($("#dn-" + i), S.def.items[i].alert_id);
 const GST = { ok: ["✓", "Correcto"], warn: ["!", "Sospechoso"], crit: ["✕", "Crítico"], na: ["–", "No aplica"] };
 const SEVS = ["informational", "low", "medium", "high", "critical"];
 const ENTL = { users: "Usuario", hosts: "Equipo", ips: "IP", domains: "Dominio", urls: "URL", files: "Fichero", emails: "Correo", senders: "Remitente", processes: "Proceso", accounts: "Cuenta", buckets: "Bucket", customers: "Cliente" };
-const RMOT = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const G = { items: [], i: 0, play: true, speed: 1, run: 0, seen: new Set() };
-const gw = async (ms, run) => { if (!RMOT) await sleep(ms / G.speed); while (!G.play && run === G.run) await sleep(120); return run === G.run; };
-const gDown = () => { const c = $("#gck"); if (c) c.parentElement.scrollTo({ top: c.parentElement.scrollHeight, behavior: RMOT || SYNC ? "auto" : "smooth" }); };
+const G = { items: [], i: 0, play: true, run: 0, seen: new Set() };
+const gw = async (ms, run) => { await sleep(ms); while (!G.play && run === G.run) await sleep(120); return run === G.run; };  // solo para el avance automático
 const nmin = m => m < 1 ? "<1 min" : `~${Math.round(m)} min`;
 const needsHuman = x => x.escalate || x.verdict === "needs_more_info";
 function entRows(en) {
@@ -978,8 +976,8 @@ function entRows(en) {
 function gBar(label) {
   const n = G.items.length;
   $("#gdbar").innerHTML = `<b class="gprog">${label}</b><div class="gdots">${G.items.map((x, k) => `<button data-k="${k}" class="${k === G.i && !G.rep ? "on" : ""}" title="Alerta ${k + 1}${G.seen.has(k) ? ": " + esc(x.rule_name) + ", " + SEVW[x.severity] : ""}">${G.seen.has(k) ? sv(x.severity) : `<span>${k + 1}</span>`}</button>`).join("")}</div>
-    <div class="gctl"><button class="btn" data-g="prev" ${G.rep ? "disabled" : ""}>Anterior</button><button class="btn solid" data-g="play" ${G.rep ? "disabled" : ""}>${G.play ? "Pausa" : "Reproducir"}</button><button class="btn" data-g="next">${G.i < n - 1 || G.rep ? "Siguiente" : "Ver el informe"}</button>
-    <button class="btn ghost" data-g="speed">Velocidad ×${G.speed}</button><button class="btn ghost${document.body.classList.contains("gexp") ? " on" : ""}" data-g="exp">Explicaciones</button><button class="btn" data-g="report">Informe</button><button class="btn ghost" data-g="exit">Salir</button></div>`;
+    <div class="gctl"><button class="btn" data-g="prev" ${G.rep ? "disabled" : ""}>Anterior</button>${Demo.on ? "" : `<button class="btn solid" data-g="play" ${G.rep ? "disabled" : ""}>${G.play ? "Pausa" : "Reproducir"}</button>`}<button class="btn" data-g="next">${G.i < n - 1 || G.rep ? "Siguiente" : "Ver el informe"}</button>
+    <button class="btn ghost${document.body.classList.contains("gexp") ? " on" : ""}" data-g="exp">Explicaciones</button><button class="btn" data-g="report">Informe</button><button class="btn ghost" data-g="exit">Salir</button></div>`;
   $$("#gdbar [data-k]").forEach(b => b.onclick = () => guide(+b.dataset.k));
   $$("#gdbar [data-g]").forEach(b => b.onclick = () => gCmd(b.dataset.g));
 }
@@ -987,7 +985,6 @@ function gCmd(c) {
   if (c === "prev") return guide(G.rep ? G.items.length - 1 : G.i - 1);
   if (c === "next") return G.rep ? guide(0) : G.i < G.items.length - 1 ? guide(G.i + 1) : guideReport();
   if (c === "play") { G.play = !G.play; return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
-  if (c === "speed") { G.speed = G.speed === 1 ? 2 : 1; return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
   if (c === "exp") { document.body.classList.toggle("gexp"); return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
   if (c === "report") return guideReport();
   if (c === "exit") { if (Demo.on) return demoStop(); ++G.run; $("#gdbox").hidden = true; return loadDefensa(); }
@@ -1013,8 +1010,10 @@ function wireReview(x) {
   });
 }
 async function guide(i = 0, reload) {
+  const run = ++G.run;  // si mientras llega la alerta se sale o se pide otra, esta ya no se pinta
   if (!G.items.length || reload) { try { G.items = (await api("/api/defensa/demo")).items; } catch (e) { return toast(e.message); } }
-  G.rep = false; G.i = Math.max(0, Math.min(G.items.length - 1, i)); const run = ++G.run, x = G.items[G.i]; G.seen.add(G.i);
+  if (run !== G.run) return;
+  G.rep = false; G.i = Math.max(0, Math.min(G.items.length - 1, i)); const x = G.items[G.i]; G.seen.add(G.i);
   if (Demo.on && Demo.i !== G.i && Demo.steps[G.i]) { Demo.i = G.i; demoRender(); }  // los botones de la guía mueven también la demo
   $("#gdbox").hidden = false; gBar(`Alerta ${G.i + 1} de ${G.items.length}`);
   const raw = x.raw || {};
@@ -1027,21 +1026,12 @@ async function guide(i = 0, reload) {
       <details class="sec"><summary class="small dim" style="cursor:pointer">Ver la alerta tal como llegó</summary><pre class="mono gpre">${esc(JSON.stringify(raw, null, 1))}</pre></details></section>
     <section><h4>El checklist de un N1, hecho por la IA</h4><div id="gck"></div><div id="gres"></div></section>
     <section><h4>Lo que consulta la IA</h4><p class="small muted" style="margin:-4px 0 10px">Consultas a los datos de Tarvia hechas en local; llevan el nombre del endpoint equivalente de la API simulada.</p><div class="trace" id="gtr"></div><div id="gvig" class="gvig"></div></section>`;
-  const tr = $("#gtr"), per = Math.max(1, Math.ceil(x.trace.length / x.checks.length)); let ti = 0;
-  for (const c of x.checks) {
-    if (!(await gw(550, run))) return;
-    $("#gck").insertAdjacentHTML("beforeend", ckHTML(c));
-    for (let k = 0; k < per && ti < x.trace.length; k++, ti++) tr.insertAdjacentHTML("beforeend", stepHTML(x.trace[ti]));
-    tr.parentElement.scrollTop = tr.parentElement.scrollHeight; gDown();
-  }
-  while (ti < x.trace.length) tr.insertAdjacentHTML("beforeend", stepHTML(x.trace[ti++]));
-  if (!(await gw(350, run))) return;
+  // Todo de golpe, sin animación: quien lo usa a diario no tiene que esperar a que se vaya pintando
+  $("#gck").innerHTML = x.checks.map(ckHTML).join("");
+  $("#gtr").innerHTML = x.trace.map(stepHTML).join("");
   const lv = SEVS.indexOf(x.severity);
-  $("#gres").innerHTML = `<div class="gscale" aria-label="Severidad ${SEVW[x.severity]}">${SEVS.map((v, k) => `<div class="c ${v}" data-k="${k}"><i></i><span>${SEVW[v]}</span></div>`).join("")}</div>
+  $("#gres").innerHTML = `<div class="gscale" aria-label="Severidad ${SEVW[x.severity]}">${SEVS.map((v, k) => `<div class="c ${v}${k <= lv ? " on" : ""}" data-k="${k}"><i></i><span>${SEVW[v]}</span></div>`).join("")}</div>
     <div class="math small" style="margin-top:8px">${mathSteps(x.severity_rationale)}</div>`;
-  gDown();
-  for (let k = 0; k <= lv; k++) { if (!(await gw(130, run))) return; $(`#gres .c[data-k="${k}"]`).classList.add("on"); }
-  if (!(await gw(250, run))) return;
   const why = x.escalate ? x.escalate_reason : (x.checks.find(c => c.reduces) || {}).line || x.reasoning[0] || x.summary;
   $("#gres").insertAdjacentHTML("beforeend", `<div class="gverd">${sv(x.severity)}<div><div class="gv">${VERD[x.verdict]} · ${SEVW[x.severity]}</div><div class="small dim" title="La asigna el investigador según el camino que sigue y la evidencia que encuentra. No es una probabilidad calibrada.">Confianza del investigador ${Math.round(x.confidence * 100)} % (no calibrada; es otra cosa que la gravedad)</div><div class="conf"><i style="width:${Math.round(x.confidence * 100)}%"></i></div></div><div class="gpri"><b>${x.priority}</b><span>de 100 de prioridad</span></div></div>
     <details class="pfac" style="margin-top:6px"><summary>Cómo se calcula la prioridad</summary><div>La severidad ${SEVW[x.severity].toLowerCase()} fija la franja ${x.priority_band[0]}–${x.priority_band[1]}.</div>${x.priority_factors.map(f => `<div>+${f.points} de ${f.max}: ${esc(f.factor)} (${esc(f.detail)})</div>`).join("")}</details>
@@ -1051,7 +1041,7 @@ async function guide(i = 0, reload) {
       ${x.actions.length ? `<ul class="gacts">${x.actions.map(a => `<li><i></i><span>${esc(a.label)} <span class="mono">${esc(a.target)}</span>${a.approver ? ` <span class="muted">· aprueba ${esc(a.approver)}</span>` : ""}</span></li>`).join("")}</ul>` : ""}
       ${x.questions.length ? `<p class="small">Pendiente: ${esc(x.questions[0])}</p>` : ""}
       <div id="grev" class="grev">${reviewHTML(x)}</div></div>`);
-  wireReview(x); gDown();
+  wireReview(x);
   $("#gsum").innerHTML = `<h4>Lo que ha averiguado la IA</h4><p class="gs"><b>${esc(x.title)}</b>. ${esc(x.summary)}</p>${x.injection ? `<span class="tag line">Intentaba manipular a la IA</span>` : ""}${x.dataset_twin ? `<p class="small muted">Ya estaba en el dataset (${esc(x.dataset_twin.alert_id)}, ${esc(x.dataset_twin.ticket_id)}).</p>` : ""}`;
   gBar(`Alerta ${G.i + 1} de ${G.items.length}`);
   vigNote($("#gvig"), x.alert_id);
