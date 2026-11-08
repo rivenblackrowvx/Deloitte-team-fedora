@@ -1066,16 +1066,17 @@ async function guide(i = 0, reload) {
       <h4>Lo que dice el SIEM</h4><p class="small">${esc(raw.description || raw.title || x.rule_name)}</p>
       <div id="gsum"></div>
       <details class="sec"><summary class="small dim" style="cursor:pointer">Ver la alerta tal como llegó</summary><pre class="mono gpre">${esc(JSON.stringify(raw, null, 1))}</pre></details></section>
-    <section><h4>El checklist de un N1, hecho por la IA</h4><div id="gck"></div><div id="gres"></div></section>
+    <section><div id="gres"></div><h4 style="margin-top:22px">El checklist de un N1, hecho por la IA</h4><div id="gck"></div><div id="gcalc"></div></section>
     <section><h4>Lo que consulta la IA</h4><p class="small muted" style="margin:-4px 0 10px">Consultas a los datos de Tarvia hechas en local; llevan el nombre del endpoint equivalente de la API simulada.</p><div class="trace" id="gtr"></div><div id="gvig" class="gvig"></div></section>`;
   // Todo de golpe, sin animación: quien lo usa a diario no tiene que esperar a que se vaya pintando
   $("#gck").innerHTML = x.checks.map(ckHTML).join("");
   $("#gtr").innerHTML = x.trace.map(stepHTML).join("");
   const lv = SEVS.indexOf(x.severity);
-  $("#gres").innerHTML = `<div class="gscale" aria-label="Severidad ${SEVW[x.severity]}">${SEVS.map((v, k) => `<div class="c ${v}${k <= lv ? " on" : ""}" data-k="${k}"><i></i><span>${SEVW[v]}</span></div>`).join("")}</div>
+  // Arriba, la decisión (veredicto, prioridad y qué hace); debajo, el checklist; y al final, el cálculo de la severidad
+  $("#gcalc").innerHTML = `<div class="gscale" style="margin-top:16px" aria-label="Severidad ${SEVW[x.severity]}">${SEVS.map((v, k) => `<div class="c ${v}${k <= lv ? " on" : ""}" data-k="${k}"><i></i><span>${SEVW[v]}</span></div>`).join("")}</div>
     <div class="math small" style="margin-top:8px">${mathSteps(x.severity_rationale)}</div>`;
   const why = x.escalate ? x.escalate_reason : (x.checks.find(c => c.reduces) || {}).line || x.reasoning[0] || x.summary;
-  $("#gres").insertAdjacentHTML("beforeend", `<div class="gverd">${sv(x.severity)}<div><div class="gv">${VERD[x.verdict]} · ${SEVW[x.severity]}</div><div class="small dim" title="La asigna el investigador según el camino que sigue y la evidencia que encuentra. No es una probabilidad calibrada.">Confianza del investigador ${Math.round(x.confidence * 100)} % (no calibrada; es otra cosa que la gravedad)</div><div class="conf"><i style="width:${Math.round(x.confidence * 100)}%"></i></div></div><div class="gpri"><b>${x.priority}</b><span>de 100 de prioridad</span></div></div>
+  $("#gres").innerHTML = (`<div class="gverd" style="margin-top:0">${sv(x.severity)}<div><div class="gv">${VERD[x.verdict]} · ${SEVW[x.severity]}</div><div class="small dim" title="La asigna el investigador según el camino que sigue y la evidencia que encuentra. No es una probabilidad calibrada.">Confianza del investigador ${Math.round(x.confidence * 100)} % (no calibrada; es otra cosa que la gravedad)</div><div class="conf"><i style="width:${Math.round(x.confidence * 100)}%"></i></div></div><div class="gpri"><b>${x.priority}</b><span>de 100 de prioridad</span></div></div>
     <details class="pfac" style="margin-top:6px"><summary>Cómo se calcula la prioridad</summary><div>La severidad ${SEVW[x.severity].toLowerCase()} fija la franja ${x.priority_band[0]}–${x.priority_band[1]}.</div>${x.priority_factors.map(f => `<div>+${f.points} de ${f.max}: ${esc(f.factor)} (${esc(f.detail)})</div>`).join("")}</details>
     <div class="small gtime">La IA: ${String(x.triage_ms).replace(".", ",")} ms · Un N1 a mano: ${nmin(x.n1_min)} <span class="muted">(estimación)</span></div>
     <div class="cardx gdec"><div class="gwho">${x.escalate ? `<span class="tag ink">Necesita una persona</span> <span>Sube a ${esc(x.escalate_to)}</span>` : x.verdict === "needs_more_info" ? `<span class="tag ink">Necesita una persona</span> <span>Falta información para decidir</span>` : `<span class="tag">Lo resuelve la IA</span> <span>sin intervención humana</span>`}</div>
