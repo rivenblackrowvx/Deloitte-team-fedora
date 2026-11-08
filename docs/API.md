@@ -5,19 +5,20 @@ Base: `http://localhost:8080`. Todo es JSON. La UI actual (`ui/`) es solo un cli
 | Método y ruta | Devuelve |
 |---|---|
 | `GET /api/summary` | `headline` (alertas, tickets, incidentes, escalados, `alertas_cerradas_sin_humano` y su %, `alertas_documentadas_sin_escalar` y su %, `alertas_en_tickets_escalados`, `pct_alertas_sin_escalar`, segundos), `verdicts`, `by_rule`, `escalated[]`, `mock_api` (bool), `llm` (bool) |
-| `GET /api/tickets?kind=&severity=&verdict=&q=&escalated=&min_priority=&sort=priority` | `{total, items[]}`. Cada item es un resumen del ticket: `ticket_id, kind (incident/batch/single), title, verdict, confidence, severity, n_alerts, escalate, escalate_to, has_report, executed, manipulation, human, priority` (0–100). `min_priority` filtra y `sort=priority` ordena de más a menos prioritario |
+| `GET /api/tickets?kind=&severity=&verdict=&q=&escalated=&min_priority=&sort=priority` | `{total, items[]}`. Cada item es un resumen del ticket: `ticket_id, kind (incident/batch/single), title, verdict, confidence, severity, n_alerts, escalate, escalate_to, has_report, executed, manipulation, human, priority` (0–100) y, en los tickets en directo, `live` (siem/manual), `opened_at, updated_at, state`. `q` busca también por número de ticket. `min_priority` filtra y `sort=priority` ordena de más a menos prioritario |
 | `GET /api/workflow?filter=` y `GET /api/dashboard` | Los casos llevan `priority` (0–100) y salen ordenados por ella. «Siguiente por prioridad real» es el de mayor prioridad que necesita a una persona |
 | `GET /api/priority/levels` | Los 5 niveles de criticidad: `severity, name, from, to` (franja de prioridad), `sla, what` |
-| `GET /api/tickets/{id}` | El ticket completo (esquema de `ticket_salida` + `evidence[].kind` malicious/context, `injection[]`, `notify[]`, `executed_actions[]`, `human_decisions[]`) + `alerts[]` (resumen por alerta) |
+| `GET /api/tickets/{id}` | El ticket completo (esquema de `ticket_salida` + `evidence[].kind` malicious/context, `injection[]`, `notify[]`, `executed_actions[]`, `human_decisions[]`) + `alerts[]` (resumen por alerta). Los tickets en directo añaden `source, number, opened_at, updated_at, state, history[{t, kind, what}]` y, si se fusionó, `merged_into` |
 | `GET /api/alerts/{alert_id}` | La evaluación completa: `priority {score, band, factors[{factor, points, max, detail}]}`, `verdict, severity, severity_rationale, reasoning[], findings[], enrichment[], trace[]` (cada paso: `tool, args, summary, n, refs, ms`), `raw_alert`, `runbook_text`, `ticket_id` |
 | `GET /api/incidents` | Lista de informes: `incident_id, ticket_id, title, severity, patient_zero, stats{timeline_events, unalerted_events}` |
 | `GET /api/incidents/{ticket_id}` | El informe (esquema de `informe_incidente`). La `timeline[]` lleva `local, source, event_id, description, mitre, alerted (bool)` |
-| `POST /api/triage` | Cuerpo: una alerta, una lista o `{alerts:[...]}`. Devuelve `{assessments[], tickets[]}` (triaje en directo con traza) |
+| `POST /api/triage` | Cuerpo: una alerta, una lista o `{alerts:[...]}`. Devuelve `{assessments[], tickets[]}` (triaje en directo con traza). Cada alerta abre un ticket `TKT-LIVE-NNNN` o se suma a uno abierto; cada ticket lleva `new` (true si lo ha abierto esta llamada) |
+| `GET /api/tickets/feed?since=N` | Cambios en los tickets en directo desde la revisión `N`: `{boot, rev, open, total, events[]}`. Cada evento: `rev, t, type` (nuevo/actualizado/fusionado/retirado), `ticket_id, title, severity, verdict, escalate, state, n, lines[]` (qué ha cambiado, en texto; vacío si no hay nada que avisar), `merged_into`. Si cambia `boot`, el servidor se ha reiniciado: vuelve a pedir desde la `rev` que devuelve |
 | `GET /api/sample-alerts?n=` | Alertas de la muestra de desarrollo para la demo |
 | `POST /api/tickets/{id}/actions` | Cuerpo: `{index, approver}`. Si la acción requiere aprobación y no hay `approver`, devuelve 400. Si lo hay, pide el `approval_token` a la API simulada y ejecuta |
 | `POST /api/tickets/{id}/decision` | Cuerpo: `{decision: confirm/reject, verdict, analyst, note}`. Registra la decisión humana |
 | `POST /api/tickets/{id}/llm-review` | Segunda opinión de Claude (503 si no hay credenciales) |
-| `POST /api/demo/reset` | Quita los tickets de prueba de «En directo» (con sus informes y alertas). **No toca la auditoría**: el registro de acciones y las decisiones son de solo añadir |
+| `POST /api/demo/reset` | Quita los tickets de prueba de «En directo» (con sus informes y alertas); los del SIEM en directo se quedan. **No toca la auditoría**: el registro de acciones y las decisiones son de solo añadir |
 | `GET /api/actions` | Registro de acciones (más recientes primero), cuadrado con `GET /containment/log` de la API simulada: lo que conste allí y falte aquí se recupera con `recovered: true` |
 
 Enlaces directos de la UI:

@@ -4,8 +4,8 @@ Escucha el SIEM por SSE (/api/stream: el mini SIEM del laboratorio, o cualquiera
 cambia:
   1. trae sus eventos (/api/eventos) y los añade a los logs en memoria, igual que los logs nuevos de la defensa (el dataset no se toca);
   2. la tría con el mismo motor que el resto del SOC (veredicto, severidad con la matriz de la política, traza, acciones);
-  3. agrupa las alertas del SIEM entre sí en tickets TKT-LIVE-SIEM-…: salen en la Cola y en «En directo», pero no cuentan en las
-     cifras del panel, que son las del dataset.
+  3. la pasa a la mesa de tickets en directo (server/live_desk.py): abre un ticket con número fijo (TKT-LIVE-0001…) o la suma al
+     ticket abierto del mismo atacante o equipo, con su historial. Sale al momento en la Cola, en el panel y en «En directo».
 
 Si no hay SIEM, espera en silencio y reintenta. Configuración: TARVIA_SIEM_URL (por defecto http://127.0.0.1:8099; «off» lo apaga).
 """
@@ -18,11 +18,10 @@ import time
 
 import requests
 
-from soc import correlate as CO, defensa as DEF, engine, investigate as INV, priority as PR
+from soc import defensa as DEF, engine
 from soc.tools import Toolkit
 
 URL = os.environ.get("TARVIA_SIEM_URL", "http://127.0.0.1:8099").rstrip("/")
-PREFIX = "TKT-LIVE-SIEM-"
 KEEP = 300  # alertas del SIEM que se recuerdan (las más recientes)
 
 
@@ -121,36 +120,9 @@ class SiemLink:
                     ds.alert_idx[k].append(aid)
             r = engine.triage(raw, Toolkit(ds)).to_dict()
             r["siem"] = True
-            S["results"][aid] = r
-            S["live"][aid] = r
-            self._regroup()
+            S["desk"].ingest(raw, r, "siem")  # abre su ticket o lo suma al del mismo ataque
         self.state["triaged"] += 1
         self.state["last"] = time.time()
-
-    def _regroup(self):
-        """Agrupa las alertas del SIEM entre sí (un atacante que escanea, ataca la web y prueba contraseñas es un solo incidente)."""
-        S = self.S
-        res = {aid: S["results"][aid] for aid in self.siem if aid in S["results"]}
-        old = [t for t in S["tickets"] if t["ticket_id"].startswith(PREFIX)]
-        done = {}  # lo que ya hizo una persona sobre un ticket anterior no se pierde al reagrupar
-        for t in old:
-            for aid in t["alert_ids"]:
-                done[aid] = (t.get("executed_actions") or [], t.get("human_decisions") or [])
-            S["by_ticket"].pop(t["ticket_id"], None)
-            S["reports"].pop(t["ticket_id"], None)
-        S["tickets"] = [t for t in S["tickets"] if not t["ticket_id"].startswith(PREFIX)]
-        tks = [CO.build_ticket(f"{PREFIX}{i:02d}", g, res) for i, g in enumerate(CO.group(res), 1)]
-        PR.annotate(res, tks)
-        for t in tks:
-            for aid in t["alert_ids"]:
-                res[aid]["ticket_id"] = t["ticket_id"]
-                acts, hums = done.get(aid, ([], []))
-                t["executed_actions"] = list({json.dumps(x, sort_keys=True): x for x in (t.get("executed_actions") or []) + acts}.values())
-                t["human_decisions"] = list({json.dumps(x, sort_keys=True): x for x in (t.get("human_decisions") or []) + hums}.values())
-            S["tickets"].append(t)
-            S["by_ticket"][t["ticket_id"]] = t
-            if t["kind"] == "incident" and t["escalation"]["escalate"]:
-                S["reports"][t["ticket_id"]] = INV.build_report(t, res, S["ds"])
 
     # ------------------------------------------------------------------ para la web
     def items(self, limit: int = 60) -> list[dict]:

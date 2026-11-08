@@ -301,9 +301,26 @@ La web escucha un SIEM en tiempo real (`server/siem_link.py`). Por defecto busca
 Con cada alerta nueva o que cambia, la web:
 1. Trae sus eventos del SIEM (`/api/eventos`) y los añade a los logs en memoria, igual que los logs de la defensa. El dataset no se toca.
 2. La tría con el mismo motor que el resto del SOC.
-3. Agrupa las alertas del SIEM entre sí en tickets `TKT-LIVE-SIEM-…`: un atacante que escanea, ataca la web y prueba contraseñas acaba en un solo incidente.
+3. La pasa a la mesa de tickets en directo (ver abajo): abre un ticket o la suma al del mismo ataque. Un atacante que escanea, ataca la web y prueba contraseñas acaba en un solo incidente.
 
-Esos tickets salen en la Cola y en «En directo», pero no cuentan en las cifras del panel, que son las del dataset. Cuando llega una alerta estando en otra pestaña, sale un aviso.
+### Tickets en tiempo real
+
+Cada alerta que llega en directo, del SIEM o pegada en «En directo», genera su ticket al momento (`server/live_desk.py`), como en un gestor de tickets de verdad:
+
+- **Número fijo y correlativo:** `TKT-LIVE-0001`, `0002`… No cambia aunque lleguen más alertas ni tras un reinicio, y nunca se repite.
+- **Se suma o abre:** una alerta nueva se suma al ticket abierto con el que comparte equipo, usuario, IP o IOC, con las mismas claves y ventanas que la agrupación del dataset (`soc/correlate.py`). Si no comparte nada, abre uno nuevo. Si une dos tickets, el más reciente se fusiona en el más antiguo, y su número sigue abriendo un aviso que lleva al bueno. El ruido con la misma explicación va a un lote durante un día.
+- **Historial con hora:** apertura, alertas que se suman, cambios de severidad, de veredicto o de estado, paso al N2, acciones ejecutadas, decisiones de las personas, discrepancias de Vigía y fusiones. Se ve en el detalle del ticket, en la Cola.
+- **Sobrevive a un reinicio:** el estado se guarda en `out/tickets_en_directo/estado.json`, y el historial, de solo añadir, en `historial.jsonl`. Las acciones y decisiones se recuperan de sus propios registros de auditoría, como las del resto de tickets.
+- **La web se actualiza sola** (pregunta por los cambios cada segundo y medio, `GET /api/tickets/feed`):
+  - sale un aviso «Ticket nuevo TKT-LIVE-…», y al pulsarlo se abre el ticket;
+  - el botón «Cola» lleva un contador de tickets nuevos sin abrir;
+  - en la Cola, las filas marcan «En directo», «Nuevo» o «Actualizado», y el ticket abierto se refresca sin saltar arriba ni borrar lo que se está escribiendo;
+  - el panel y Seguimiento también se refrescan.
+
+  En el Modo demo no salen avisos: solo cambia el contador.
+- **Cuentan en el trabajo abierto del panel:** casos abiertos, críticos, esperando aprobación o analista, escalados abiertos y «Siguiente por prioridad real». Las cifras históricas (alertas, % cerradas, por día) siguen siendo las del dataset.
+- **Pruebas:** `curl -X POST localhost:8080/api/demo/reset` retira los tickets de las alertas pegadas a mano en «En directo». Los del SIEM son vigilancia real y se quedan.
+- Para buscarlos, escribe `TKT-LIVE` en el buscador de arriba.
 
 El SIEM tiene que ofrecer `/api/state` (las alertas que tiene), `/api/stream` (eventos SSE `alert`) y `/api/eventos?ids=…` (los eventos en el formato de `04_logs/`), con las alertas en el formato de `03_alertas/alertas.jsonl`. Así lo hace el mini SIEM de laboratorio del equipo, que no está en este repositorio.
 

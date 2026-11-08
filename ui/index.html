@@ -554,6 +554,11 @@ body.demo .gcols>section{padding-bottom:230px}  /* en la demo, lo de abajo se pu
 #slide.open{display:block;animation:in .4s var(--ease)}
 #slide h2{font-stretch:125%;font-size:34px;margin-bottom:18px}#slide li{margin:10px 0 10px 20px}
 .toast{position:fixed;left:90px;bottom:18px;background:var(--ink);color:var(--paper);padding:10px 14px;border-radius:6px;z-index:50;font-size:13px;animation:in .3s var(--ease)}
+#toasts{position:fixed;left:90px;bottom:18px;z-index:60;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:min(620px,calc(100vw - 110px))}
+#toasts .toast{position:static}.toast.click{cursor:pointer}.toast.click:hover{outline:2px solid var(--paper);outline-offset:-4px}
+.rbadge{position:absolute;top:7px;right:12px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--ink);color:var(--paper);font-size:10.5px;font-weight:700;line-height:18px;text-align:center}
+.hist{display:grid;grid-template-columns:minmax(64px,auto) 1fr;gap:12px;padding:6px 0;border-bottom:1px solid var(--mist);font-size:13px;line-height:1.45}.hist .mono{color:var(--graphite)}
+.inj .lnk{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
 body.sync *{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:1200px){.kpis{grid-template-columns:repeat(4,1fr)}.trk-detail{grid-template-columns:1fr}#v-simulator{grid-template-columns:300px 1fr}#v-simulator .verdictcol{display:none}#v-queue{grid-template-columns:320px 1fr}#v-queue .ctxcol{display:none}#v-investigation{grid-template-columns:260px 1fr}#v-investigation .side{display:none}#v-live{grid-template-columns:280px 1fr}#v-live .verdictcol{display:none}}

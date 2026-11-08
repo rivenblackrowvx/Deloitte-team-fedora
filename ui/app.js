@@ -20,7 +20,12 @@ const VERD = { true_positive: "Verdadero positivo", benign_true_positive: "Benig
 const KIND = { incident: "Incidente", batch: "Lote", single: "Ticket" };
 const sv = s => `<i class="sv ${s}" title="Severidad ${SEVW[s] || s}"></i>`;
 const S = { view: "overview", tickets: [], sel: null, f: { kind: "", q: "", esc: false, min: 0 }, ov: null, summary: null, inc: [], isel: null };
-function toast(m) { const d = document.createElement("div"); d.className = "toast"; d.textContent = m; document.body.append(d); setTimeout(() => d.remove(), 3600); }
+function toast(m, onClick) {
+  let box = $("#toasts"); if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.append(box); }
+  const d = document.createElement("div"); d.className = "toast" + (onClick ? " click" : ""); d.textContent = m;
+  if (onClick) { d.title = "Abrir"; d.onclick = () => { d.remove(); onClick(); }; }
+  box.append(d); while (box.children.length > 4) box.firstElementChild.remove(); setTimeout(() => d.remove(), onClick ? 7000 : 3600);
+}
 
 // ------------------------------------------------------------------------------------------- vistas
 const VIEWS = ["overview", "realtime", "queue", "investigation", "tracking", "simulator", "live", "actions", "defensa"];
@@ -239,16 +244,23 @@ async function loadQueue() {
   $("#fpr").onchange = e => { f.min = +e.target.value; loadQueue(); };
   if ($("#qclr")) $("#qclr").onclick = () => { f.q = ""; $("#gsearch").value = ""; loadQueue(); };
   await loadQueueSilently();
-  const total = S.tickets.reduce((a, t) => a + t.n_alerts, 0);
-  $("#qcount").textContent = `${S.tickets.length} tickets con ${nf(total)} alertas`;
   const target = (S.sel && S.tickets.some(t => t.ticket_id === S.sel)) ? S.sel : (S.sel || (S.tickets[0] && S.tickets[0].ticket_id));
   if (target) await openTicket(target);
 }
-async function loadQueueSilently() { const p = {}; if (S.f.kind) p.kind = S.f.kind; if (S.f.q) p.q = S.f.q; if (S.f.esc) p.escalated = "true"; if (S.f.min) p.min_priority = S.f.min; p.sort = "priority"; const qs = new URLSearchParams(p); S.tickets = (await api("/api/tickets?" + qs)).items; renderQList(); }
+async function loadQueueSilently() { const p = {}; if (S.f.kind) p.kind = S.f.kind; if (S.f.q) p.q = S.f.q; if (S.f.esc) p.escalated = "true"; if (S.f.min) p.min_priority = S.f.min; p.sort = "priority"; const qs = new URLSearchParams(p); S.tickets = (await api("/api/tickets?" + qs)).items; renderQList(); qCount(); }
+function qCount() {
+  if (!$("#qcount")) return; const total = S.tickets.reduce((a, t) => a + t.n_alerts, 0), live = S.tickets.filter(t => t.live).length;
+  $("#qcount").textContent = `${S.tickets.length} tickets con ${nf(total)} alertas${live ? `, ${live} en directo` : ""}`;
+}
+function liveTags(t) {
+  if (!t.live) return ""; const f = deskFresh(t.ticket_id);
+  return `<span class="tag line" title="Abierto por la IA a las ${hms(t.opened_at)} con una alerta ${t.live === "siem" ? "del SIEM en directo" : "pegada en «En directo»"}">En directo, ${hms(t.opened_at)}</span>` +
+    (f ? `<span class="tag ink">${f.type === "nuevo" ? "Nuevo" : "Actualizado " + hms(new Date(f.at).toISOString())}</span>` : "");
+}
 function renderQList() {
   $("#qlist").innerHTML = S.tickets.map(t => `<div class="trow ${t.escalate ? "" : "ai"} ${S.sel === t.ticket_id ? "sel" : ""}" data-id="${t.ticket_id}">
     ${sv(t.severity)}<div><div class="ttl">${esc(t.title)}</div><div class="tmeta">${t.escalate ? `<span class="tag ink">N2</span>` : `<span class="tag">Resuelto por la IA</span>`}
-    <span>${KIND[t.kind]}</span><span>${nf(t.n_alerts)} alerta${t.n_alerts > 1 ? "s" : ""}</span><span>${VERD[t.verdict]}</span>
+    ${liveTags(t)}<span>${KIND[t.kind]}</span><span>${nf(t.n_alerts)} alerta${t.n_alerts > 1 ? "s" : ""}</span><span>${VERD[t.verdict]}</span>
     ${t.manipulation ? `<span class="tag line">Intento de manipulación</span>` : ""}${t.executed ? `<span class="tag line">${t.executed} acción${t.executed > 1 ? "es" : ""}</span>` : ""}${t.human ? `<span class="tag line">Revisado</span>` : ""}</div></div><b class="pri" title="Prioridad ${t.priority} de 100">${t.priority}</b></div>`).join("") || `<div class="empty">Ningún ticket con esos filtros.</div>`;
   $$("#qlist .trow").forEach(r => r.onclick = () => openTicket(r.dataset.id));
 }
@@ -270,15 +282,16 @@ function actRow(t, a, i, dark) {
   return `<div class="act" data-row="${i}"><div><b>${esc(a.action.replace(/_/g, " "))}</b> <span class="mono">${esc(a.target)}</span><small>${esc(a.justification || "")}${a.requires_approval ? ` Aprueba: ${esc(a.approver_named || a.approver || "N2")}.` : ""}${a.business_impact ? ` Impacto: ${esc(a.business_impact)}` : ""}${fail ? ` <b>No se ejecutó: ${esc(fail.result)}</b>` : ""}</small></div>
     <div>${done ? `<span class="done">${esc(String(done.result).startsWith("ok") ? "Hecho" : done.result)}, ${esc(done.approver)}</span>` : `<button class="btn ${dark ? "solid" : ""}" data-i="${i}">${label}</button>`}</div></div>`;
 }
-async function openTicket(id) {
-  S.sel = id; renderQList();
+async function openTicket(id, keep) {
+  S.sel = id; renderQList(); Desk.unseen.delete(id); deskBadge();
   const t = await api("/api/tickets/" + id); S.cur = t;
   const human = t.recommended_actions.map((a, i) => [a, i]).filter(([a]) => a.requires_approval);
   const auto = t.recommended_actions.map((a, i) => [a, i]).filter(([a]) => !a.requires_approval && a.action !== "close");
   const ev = [...t.evidence].sort((a, b) => (a.kind === "malicious" ? 0 : 1) - (b.kind === "malicious" ? 0 : 1));
   $("#qdetail").innerHTML = `
-    <div class="d-top">${sv(t.severity)}<span class="sevword">Severidad ${SEVW[t.severity].toLowerCase()}</span><span class="tag">${KIND[t.kind]}</span><span class="tag">${nf(t.alert_ids.length)} alerta${t.alert_ids.length > 1 ? "s" : ""}</span><span class="mono muted">${t.ticket_id}</span><span class="muted">${when(t.first_seen)}${t.first_seen !== t.last_seen ? " a " + when(t.last_seen) : ""}</span></div>
+    <div class="d-top">${sv(t.severity)}<span class="sevword">Severidad ${SEVW[t.severity].toLowerCase()}</span><span class="tag">${KIND[t.kind]}</span><span class="tag">${nf(t.alert_ids.length)} alerta${t.alert_ids.length > 1 ? "s" : ""}</span><span class="mono muted">${t.ticket_id}</span><span class="muted">${when(t.first_seen)}${t.first_seen !== t.last_seen ? " a " + when(t.last_seen) : ""}</span>${t.source ? `<span class="tag line">En directo · ${esc(t.state || "")}</span>` : ""}</div>
     <h2 class="d-title">${esc(t.title)}</h2>
+    ${t.merged_into ? `<div class="inj"><b>↪</b><div>Este ticket se fusionó en <button class="lnk" id="tomerged">${esc(t.merged_into)}</button>: una alerta nueva demostró que era el mismo ataque. El caso sigue allí.</div></div>` : ""}
     ${t.vigia_disagrees ? `<div class="inj"><b>!</b><div>Vigía discrepa del motor${t.vigia_disagrees.why ? `: «${esc(t.vigia_disagrees.why)}»` : ""}. El caso queda para una persona hasta que alguien confirme o corrija el veredicto.</div></div>` : ""}
     ${t.injection && t.injection.length ? `<div class="inj"><b>!</b><div>Los datos contienen texto que intenta dar órdenes al sistema: <q>${esc(t.injection[0].excerpt.replace(/<[^>]+>/g, " ").slice(0, 200))}…</q><br>El sistema lo trata como dato, no lo obedece y lo cuenta como prueba de ataque.</div></div>` : ""}
     <div class="decide">
@@ -298,16 +311,19 @@ async function openTicket(id) {
       </div>
     </div>
     <section class="sec"><h4>Qué ha pasado</h4><p class="summary">${esc(t.summary)}</p></section>
+    ${t.history && t.history.length ? `<section class="sec"><h4>Historial del ticket</h4><div class="small muted" style="margin-bottom:6px">Abierto el ${when(t.opened_at)}. Lo más reciente, arriba.</div>${[...t.history].reverse().map(h => `<div class="hist"><span class="mono">${hms(h.t)}</span><div>${esc(h.what)}</div></div>`).join("")}</section>` : ""}
     ${auto.length ? `<section class="sec"><h4>Lo que la IA puede hacer ya, porque la política lo permite al N1</h4>${auto.map(([a, i]) => actRow(t, a, i)).join("")}</section>` : ""}
     ${t.open_questions.length ? `<section class="sec"><h4>Lo que la IA no ha podido resolver</h4>${t.open_questions.map(q => `<div class="bul">${esc(q)}</div>`).join("")}</section>` : ""}
     <section class="sec"><h4>En qué se basa</h4>${ev.map(e => `<div class="ev ${e.kind}"><i></i><div><span class="mono">${esc(e.source)} ${esc(e.event_id)}</span>${esc(e.finding)}</div></div>`).join("")}</section>`;
-  requestAnimationFrame(() => requestAnimationFrame(() => $$("#qdetail .conf i").forEach(i => i.style.width = i.dataset.w + "%")));
+  if (keep) $$("#qdetail .conf i").forEach(i => { i.style.transition = "none"; i.style.width = i.dataset.w + "%"; });
+  else requestAnimationFrame(() => requestAnimationFrame(() => $$("#qdetail .conf i").forEach(i => i.style.width = i.dataset.w + "%")));
+  if ($("#tomerged")) $("#tomerged").onclick = () => openTicketInQueue(t.merged_into);
   $("#appr").oninput = e => storeSet("approver", e.target.value);
   $$("#qdetail [data-i]").forEach(b => b.onclick = () => runAction(t, +b.dataset.i));
   $$("#qdetail [data-d]").forEach(b => b.onclick = () => decide(t, b.dataset.d));
   if ($("#torep")) $("#torep").onclick = () => openIncident(t.ticket_id);
   $("#llm").onclick = () => openTracking(t.ticket_id);
-  $("#qdetail").scrollTop = 0;
+  if (!keep) $("#qdetail").scrollTop = 0;
   renderCtx(t);
 }
 function storeGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
@@ -469,9 +485,7 @@ async function siemTick() {
   $("#st-siem").classList.toggle("on", !!d.connected);
   $("#st-siem").parentElement.title = d.connected ? `Conectado a ${d.url}: la IA tría cada alerta del SIEM al llegar` : `Sin SIEM en ${d.url}${d.error ? " (" + d.error + ")" : ""}`;
   const items = d.items || [], fresh = items.filter(x => x.triaged && !S.siemSeen?.has(x.alert_id + "|" + x.severity));
-  if (S.siemSeen) {
-    for (const x of fresh.slice(0, 3)) if (S.view !== "live") toast(`SIEM: ${x.title} · ${VERD[x.verdict]}, ${SEVW[x.severity].toLowerCase()}`);
-  } else S.siemSeen = new Set();
+  if (!S.siemSeen) S.siemSeen = new Set();  // el aviso de cada ataque es el de su ticket (ver «tickets en directo»)
   items.forEach(x => x.triaged && S.siemSeen.add(x.alert_id + "|" + x.severity));
   if (S.view !== "live" || !$("#siemfeed")) return;
   const sig = JSON.stringify([d.connected, d.events, items.map(x => [x.alert_id, x.severity, x.verdict, x.priority, x.updates])]);
@@ -503,6 +517,53 @@ async function siemOpen(aid) {
   vigChat($("#livechat"), a.ticket_id, a.title);
 }
 setInterval(siemTick, 2000);
+
+// --- Tickets en directo: cada alerta que llega (SIEM o «En directo») abre un ticket o se suma a uno abierto en el servidor
+// (server/live_desk.py). Aquí se pregunta por los cambios cada segundo y medio: aviso, contador en «Cola» y la vista abierta se
+// actualiza sola (Cola, panel, Seguimiento), sin perder lo que se está mirando ni lo que se está escribiendo.
+const Desk = { rev: 0, boot: null, fresh: {}, unseen: new Set(), busy: false };
+function hms(iso) { if (!iso) return ""; const d = new Date(iso); return new Date().toDateString() === d.toDateString() ? fmtSec.format(d) : when(iso); }
+function deskFresh(id) { const f = Desk.fresh[id]; return f && Date.now() - f.at < 180000 ? f : null; }
+function deskBadge() {
+  const b = $('.rail button[data-v="queue"]'); if (!b) return; let i = $(".rbadge", b); const n = Desk.unseen.size;
+  if (!n) { if (i) i.remove(); return; }
+  if (!i) { i = document.createElement("b"); i.className = "rbadge"; b.append(i); }
+  i.textContent = n; i.title = `${n} ticket${n > 1 ? "s" : ""} nuevo${n > 1 ? "s" : ""} sin abrir`;
+}
+function deskToast(evs) {
+  if (Demo.on) return;  // en el Modo demo, solo las alertas de la defensa: el contador de la Cola sí se actualiza
+  const short = e => (e.title || "").split(" ⟶ ").pop(), cut = x => x.length > 110 ? x.slice(0, 108) + "…" : x;
+  const nuevos = evs.filter(e => e.type === "nuevo"), isNew = new Set(nuevos.map(e => e.ticket_id));
+  const upd = evs.filter(e => (e.type === "actualizado" || e.type === "fusionado") && e.lines.length && !isNew.has(e.ticket_id));
+  if (nuevos.length === 1) { const e = nuevos[0]; toast(`Ticket nuevo ${e.ticket_id}: ${short(e)} · ${SEVW[e.severity].toLowerCase()}${e.escalate ? ", sube al N2" : ""}`, () => openTicketInQueue(e.ticket_id)); }
+  else if (nuevos.length > 1) toast(`${nuevos.length} tickets nuevos en la Cola`, () => setView("queue"));
+  const ids = [...new Set(upd.map(e => e.ticket_id))];
+  if (ids.length === 1) { const id = ids[0], e = upd.filter(x => x.ticket_id === id); toast(`${id}: ${e.flatMap(x => x.lines).slice(-2).map(cut).join(" · ")}`, () => openTicketInQueue(e[e.length - 1].merged_into || id)); }
+  else if (ids.length > 1) toast(`${ids.length} tickets actualizados en la Cola`, () => setView("queue"));
+}
+async function deskRefresh(ids) {
+  const a = document.activeElement, typing = a && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName) && a.closest("#qdetail");
+  if (S.view === "queue") { await loadQueueSilently(); if (S.sel && ids.includes(S.sel) && !typing) await openTicket(S.sel, true); }
+  else if (S.view === "overview" && !Demo.on) await loadOverview();
+  else if (S.view === "tracking") await loadTracking(true);
+}
+async function deskTick() {
+  if (Desk.busy) return; Desk.busy = true;
+  try {
+    const d = await api("/api/tickets/feed?since=" + Desk.rev);
+    if (d.boot !== Desk.boot) { const first = Desk.boot === null; Desk.boot = d.boot; Desk.rev = d.rev; if (!first) await deskRefresh([]); return; }  // servidor reiniciado
+    if (!d.events.length) return;
+    Desk.rev = d.rev;
+    for (const e of d.events) {
+      const prev = deskFresh(e.ticket_id);
+      Desk.fresh[e.ticket_id] = { type: e.type !== "nuevo" && prev && prev.type === "nuevo" ? "nuevo" : e.type, at: Date.now() };
+      if (e.type === "nuevo") Desk.unseen.add(e.ticket_id); else if (e.type !== "actualizado") Desk.unseen.delete(e.ticket_id);
+    }
+    deskBadge(); deskToast(d.events);
+    await deskRefresh([...new Set(d.events.map(e => e.ticket_id))]);
+  } catch (e) { } finally { Desk.busy = false; }
+}
+setInterval(deskTick, 1500); deskTick();
 function parseAlerts(txt) {
   txt = txt.trim();
   if (txt.startsWith("[")) return JSON.parse(txt);
@@ -538,7 +599,7 @@ function renderLiveVerdict(a, r) {
       <div class="esc">${a.escalation.escalate ? `<b>Sube a ${esc(a.escalation.to)}.</b> ${esc(a.escalation.reason)}` : `<b>No necesita a nadie.</b>`}</div></div>
     ${a.injection && a.injection.length ? `<div class="inj reveal" style="margin-top:12px"><b>!</b><div>Ha encontrado texto que intenta manipular al sistema y no lo ha obedecido.</div></div>` : ""}
     <section class="sec reveal" style="margin-top:16px"><h4>Propone</h4>${a.recommended_actions.map(x => `<div class="bul">${x.requires_approval ? "Con aprobación de " + esc(x.approver || "N2") + ": " : "La IA puede: "}<b>${esc(x.action.replace(/_/g, " "))}</b> ${esc(x.target)}</div>`).join("")}</section>
-    <section class="sec reveal"><h4>Tickets creados</h4>${r.tickets.map(t => `<div class="arow" data-lt="${t.ticket_id}">${sv(t.severity)}<div>${esc(t.title)}<div class="muted small">${t.n_alerts} alerta${t.n_alerts > 1 ? "s" : ""}${t.escalate ? ", sube al N2" : ""}</div></div><span class="muted small">Abrir</span></div>`).join("")}</section>
+    <section class="sec reveal"><h4>${r.tickets.length > 1 ? "Sus tickets" : "Su ticket"}</h4>${r.tickets.map(t => `<div class="arow" data-lt="${t.ticket_id}">${sv(t.severity)}<div>${esc(t.title)}<div class="muted small"><b>${esc(t.ticket_id)}</b>${t.new === true ? ", ticket nuevo" : t.new === false ? ", se suma a un ticket que ya estaba abierto" : t.opened_at ? ", abierto a las " + hms(t.opened_at) : ""} · ${t.n_alerts} alerta${t.n_alerts > 1 ? "s" : ""}${t.escalate ? ", sube al N2" : ""}${t.state ? " · " + esc(t.state) : ""}</div></div><span class="muted small">Abrir en la Cola</span></div>`).join("")}</section>
     ${r.assessments.length > 1 ? `<section class="sec reveal"><h4>Todas las alertas</h4>${r.assessments.map(x => `<div class="arow" data-la="${x.alert_id}">${sv(x.severity)}<div>${esc(x.title)}<div class="muted small">${VERD[x.verdict]}</div></div><span class="muted small">Ver traza</span></div>`).join("")}</section>` : ""}`;
   requestAnimationFrame(() => requestAnimationFrame(() => $$("#liveverdict .conf i").forEach(i => i.style.width = i.dataset.w + "%")));
   $$("#liveverdict [data-lt]").forEach(x => x.onclick = () => openTicketInQueue(x.dataset.lt));
@@ -620,7 +681,7 @@ async function vigia(box, tid) {
 
 // ------------------------------------------------------------------------------------------- seguimiento
 const PH_SHORT = ["Recepción", "Comprensión", "Contexto", "Enriquecer", "Correlación", "Veredicto", "Decisión", "Contención", "Investigar", "Cierre"];
-async function loadTracking() {
+async function loadTracking(silent) {
   const f = S.tf || "";
   const d = await api("/api/workflow" + (f ? "?filter=" + f : "")); S.wf = d.items;
   const all = S.wfCounts = f ? S.wfCounts || d.counts : d.counts;
@@ -636,9 +697,10 @@ async function loadTracking() {
       <div class="muted small" style="margin-top:3px">${w.ticket_id} · ${KIND[w.kind]} · ${w.n_alerts} alerta${w.n_alerts > 1 ? "s" : ""}</div><span class="state ${w.needs_human ? "human" : ""}">${esc(w.state)}${w.needs_human ? " · " + esc(w.waiting_for) : ""}</span></div>
       <div class="track"><i class="fill" style="width:0" data-w="${(lastDone / 9 * 90).toFixed(1)}%"></i>${w.phases.map(p => `<i class="node ${p.status}" title="${esc(p.name)}: ${{ done: "hecho", waiting: "espera a una persona", pending: "pendiente", skipped: "no aplica" }[p.status]}"></i>`).join("")}</div>
       <div class="nxt">${esc(w.next_step)}</div></div>`; }).join("") || `<div class="empty">Ningún caso con este filtro.</div>`;
-  requestAnimationFrame(() => requestAnimationFrame(() => $$("#trkboard .fill").forEach(x => x.style.width = x.dataset.w)));
+  if (silent) $$("#trkboard .fill").forEach(x => { x.style.transition = "none"; x.style.width = x.dataset.w; });
+  else requestAnimationFrame(() => requestAnimationFrame(() => $$("#trkboard .fill").forEach(x => x.style.width = x.dataset.w)));
   $$("#trkboard .trk-row").forEach(r => r.onclick = () => openTracking(r.dataset.t));
-  if (S.tsel) openTracking(S.tsel, true);
+  if (S.tsel && !silent) openTracking(S.tsel, true);
 }
 async function openTracking(tid, stay) {
   if (S.view !== "tracking") { S.tsel = tid; await setView("tracking"); return; }

@@ -25,6 +25,7 @@ from soc import priority as PR  # noqa: E402
 from soc.data import Dataset  # noqa: E402
 from soc.tools import Toolkit  # noqa: E402
 from server import siem_link as SL  # noqa: E402
+from server import live_desk as LD  # noqa: E402
 
 MOCK_API = os.environ.get("TARVIA_MOCK_API", "http://127.0.0.1:8000")
 OUT = os.path.join(ROOT, "out")
@@ -67,6 +68,13 @@ def _load():
             print(f"[defensa] {len(saved)} alertas de la defensa recuperadas de out/defensa/")
     except Exception as ex:
         print("[defensa] no se pudieron recuperar:", ex)
+    S["desk"] = LD.LiveDesk(S)  # tickets en directo: número fijo, historial y disco
+    try:
+        n = S["desk"].load()
+        if n:
+            print(f"[tickets en directo] {n} ticket(s) recuperados de out/tickets_en_directo/")
+    except Exception as ex:
+        print("[tickets en directo] no se pudieron recuperar:", ex)
     # acciones ya ejecutadas en sesiones anteriores
     if os.path.exists(ACTIONS_LOG):
         for l in open(ACTIONS_LOG, encoding="utf-8"):
@@ -135,6 +143,7 @@ def _brief(t):
         "pending_approvals": sum(1 for a in t["recommended_actions"] if a["requires_approval"]),
         "human": (t.get("human_decisions") or [{}])[-1].get("decision"), "manipulation": bool(t.get("injection")),
         "priority": (t.get("priority") or {}).get("score", 0),
+        "live": t.get("source") or "", "opened_at": t.get("opened_at"), "updated_at": t.get("updated_at"), "state": t.get("state") or "",
     }
 
 
@@ -181,7 +190,7 @@ def tickets(kind: str = "", severity: str = "", verdict: str = "", q: str = "", 
             continue
         if escalated and not t["escalation"]["escalate"]:
             continue
-        if q and q.lower() not in (t["title"] + " " + " ".join(t["alert_ids"]) + json.dumps(t["affected"], ensure_ascii=False)).lower():
+        if q and q.lower() not in (t["ticket_id"] + " " + t["title"] + " " + " ".join(t["alert_ids"]) + json.dumps(t["affected"], ensure_ascii=False)).lower():
             continue
         if min_priority and (t.get("priority") or {}).get("score", 0) < min_priority:
             continue
@@ -189,6 +198,13 @@ def tickets(kind: str = "", severity: str = "", verdict: str = "", q: str = "", 
     if sort == "priority":
         out.sort(key=lambda b: -b["priority"])
     return {"total": len(out), "items": out}
+
+
+@app.get("/api/tickets/feed")
+def tickets_feed(since: int = 0):
+    """Cambios en los tickets en directo desde `since` (la web pregunta cada segundo y medio): nuevos, actualizados, fusionados.
+    `boot` cambia si el servidor se reinicia; entonces la web vuelve a pedir desde 0."""
+    return S["desk"].changes(since)
 
 
 @app.get("/api/priority/levels")
@@ -199,7 +215,7 @@ def priority_levels():
 
 @app.get("/api/tickets/{tid}")
 def ticket(tid: str):
-    t = S["by_ticket"].get(tid)
+    t = S["by_ticket"].get(tid) or S["desk"].tickets.get(tid)
     if not t:
         raise HTTPException(404)
     alerts = []
@@ -240,12 +256,15 @@ def incident(tid: str):
 # ------------------------------------------------------------------------------------------- triaje en directo
 @app.post("/api/triage")
 def triage(payload: dict | list = Body(...)):
-    """Tría alertas nuevas (una o una lista) y las agrupa entre sí. Devuelve evaluaciones con traza y tickets."""
+    """Tría alertas nuevas (una o una lista). Cada una abre un ticket o se suma a uno abierto, con número fijo e historial
+    (server/live_desk.py). Devuelve las evaluaciones con su traza y los tickets en los que han quedado."""
     alerts = payload if isinstance(payload, list) else payload.get("alerts") or [payload]
     ds = S["ds"]
     tk = Toolkit(ds)
-    res = {}
+    desk = S["desk"]
+    tids = []
     with S["lock"]:
+        rev0 = desk.rev
         for a in alerts:
             if "alert_id" not in a:
                 a["alert_id"] = "ALR-LIVE-" + uuid.uuid4().hex[:6].upper()
@@ -254,22 +273,12 @@ def triage(payload: dict | list = Body(...)):
                 for k in ds.alert_keys(a):
                     ds.alert_idx[k].append(a["alert_id"])
             r = engine.triage(a, tk).to_dict()
-            res[a["alert_id"]] = r
-            S["live"][a["alert_id"]] = r
-    groups = CO.group(res)
-    tks = []
-    for i, g in enumerate(groups, 1):
-        t = CO.build_ticket(f"TKT-LIVE-{uuid.uuid4().hex[:4].upper()}-{i:02d}", g, res)
-        tks.append(t)
-        S["by_ticket"][t["ticket_id"]] = t
-        S["tickets"].append(t)
-        if t["kind"] == "incident" and t["escalation"]["escalate"]:
-            rep = INV.build_report(t, res, ds)
-            S["reports"][t["ticket_id"]] = rep
-    for aid, r in res.items():
-        r["ticket_id"] = next((t["ticket_id"] for t in tks if aid in t["alert_ids"]), None)
-        S["results"][aid] = r
-    return {"assessments": list(res.values()), "tickets": [_brief(t) for t in tks]}
+            tid = desk.ingest(ds.alerts[a["alert_id"]], r, "manual")
+            if tid not in tids:
+                tids.append(tid)
+        opened = {e["ticket_id"] for e in desk.changes(rev0)["events"] if e["type"] == "nuevo"}
+        out = [S["results"][a["alert_id"]] for a in alerts]
+    return {"assessments": out, "tickets": [_brief(S["by_ticket"][t]) | {"new": t in opened} for t in tids]}
 
 
 @app.get("/api/siem")
@@ -364,6 +373,9 @@ def execute_action(tid: str, body: dict = Body(...)):
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     # Solo lo que la API ha ejecutado cuenta como hecho; lo rechazado o fallido queda registrado y se puede reintentar
     (t["executed_actions"] if rec["ok"] else t.setdefault("failed_actions", [])).append(rec)
+    if S["desk"].is_live(tid):
+        S["desk"].note(tid, f"{'Acción ejecutada' if rec['ok'] else 'Acción NO ejecutada'}: {act['action'].replace('_', ' ')} sobre {act['target']}, "
+                            f"aprobada por {rec['approver']} ({rec['result']})", "accion")
     return rec
 
 
@@ -386,28 +398,16 @@ def decision(tid: str, body: dict = Body(...)):
     with open(DECISIONS_LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     t.setdefault("human_decisions", []).append(rec)
+    if S["desk"].is_live(tid):
+        S["desk"].note(tid, f"{rec['analyst']} {'confirma el veredicto' if rec['decision'] == 'confirm' else 'corrige el veredicto a ' + rec['verdict']}"
+                            f"{': ' + rec['note'] if rec['note'] else ''}", "persona")
     return rec
 
 
 def _drop_live():
-    """Quita los tickets de prueba de «En directo» (y sus informes, resultados y alertas), sin dejar referencias colgando."""
-    ds = S["ds"]
-    is_test = lambda tid: tid.startswith("TKT-LIVE") and not tid.startswith(SL.PREFIX)  # lo del SIEM en directo es vigilancia real: se queda
-    live = [t for t in S["tickets"] if is_test(t["ticket_id"])]
-    for t in live:
-        S["reports"].pop(t["ticket_id"], None)
-        for aid in t["alert_ids"]:
-            S["results"].pop(aid, None)
-            S["live"].pop(aid, None)
-            a = ds.alerts.get(aid)
-            if a is not None and aid.startswith("ALR-LIVE-"):
-                for k in ds.alert_keys(a):
-                    if aid in ds.alert_idx.get(k, []):
-                        ds.alert_idx[k].remove(aid)
-                ds.alerts.pop(aid, None)
-    S["tickets"] = [t for t in S["tickets"] if not is_test(t["ticket_id"])]
-    S["by_ticket"] = {t["ticket_id"]: t for t in S["tickets"]}
-    return len(live)
+    """Quita los tickets de prueba de «En directo» (y sus informes, resultados y alertas), sin dejar referencias colgando.
+    Lo que viene del SIEM en directo es vigilancia real y se queda."""
+    return S["desk"].drop("manual")
 
 
 @app.post("/api/demo/reset")
@@ -608,7 +608,10 @@ def _vigia_check(ticket_id, text, source):
            "why": why[:300]}
     with open(VIGIA_LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    was = bool(t.get("vigia_disagrees"))
     t["vigia_disagrees"] = None if ag else rec
+    if S.get("desk") and S["desk"].is_live(ticket_id) and was != (not ag):
+        S["desk"].note(ticket_id, "Vigía discrepa del motor: el caso pasa a una persona" + (f" ({why[:160]})" if why.strip() else "") if not ag else "Vigía vuelve a estar de acuerdo con el motor", "vigia")
 
 
 def _stream_text(gen, tid=None, save=False, on_done=None):
@@ -803,7 +806,9 @@ def dashboard():
     """Todo lo que pinta el panel principal, calculado del estado real (nada fijo)."""
     import statistics
     res = S["results"]
-    wfs = [WF.build(t, res, S["reports"].get(t["ticket_id"]), S["autonomy"]) for t in S["tickets"] if not t["ticket_id"].startswith("TKT-LIVE")]
+    # El trabajo abierto incluye los tickets en directo (SIEM y «En directo»): es la cola de verdad en este momento.
+    # Las cifras históricas (alertas, % cerradas, escaladas por día) siguen siendo solo las del dataset.
+    wfs = [WF.build(t, res, S["reports"].get(t["ticket_id"]), S["autonomy"]) for t in S["tickets"]]
     open_ = [w for w in wfs if w["state"] != "Cerrado"]
     sevs = ["critical", "high", "medium", "low", "informational"]
     rank = {s: i for i, s in enumerate(sevs)}

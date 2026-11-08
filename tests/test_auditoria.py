@@ -14,6 +14,7 @@ import threading
 import requests
 
 import server.app as A
+from server import live_desk as LD
 
 
 class _DS:  # lo mínimo del dataset que usa _drop_live
@@ -36,19 +37,29 @@ def main():
             f.write(json.dumps(rec) + "\n")
     before = {p: open(p, encoding="utf-8").read() for p in (A.ACTIONS_LOG, A.DECISIONS_LOG)}
     real = {"ticket_id": "TKT-INC-0004", "executed_actions": [dict(act)], "human_decisions": [], "alert_ids": []}
-    live = {"ticket_id": "TKT-LIVE-0001-01", "executed_actions": [], "alert_ids": ["ALR-LIVE-ABC123"]}
-    A.S.update(lock=threading.Lock(), ds=_DS(), tickets=[real, live], by_ticket={t["ticket_id"]: t for t in (real, live)},
-               reports={"TKT-LIVE-0001-01": {"ticket_id": "TKT-LIVE-0001-01"}}, results={"ALR-LIVE-ABC123": {}}, live={"ALR-LIVE-ABC123": {}})
+    live = {"ticket_id": "TKT-LIVE-0001", "number": 1, "source": "manual", "executed_actions": [], "alert_ids": ["ALR-LIVE-ABC123"]}
+    siem = {"ticket_id": "TKT-LIVE-0002", "number": 2, "source": "siem", "executed_actions": [], "alert_ids": ["ALR-LAB-1"]}
+    A.S.update(lock=threading.Lock(), ds=_DS(), tickets=[real, live, siem], by_ticket={t["ticket_id"]: t for t in (real, live, siem)},
+               reports={"TKT-LIVE-0001": {"ticket_id": "TKT-LIVE-0001"}}, results={"ALR-LIVE-ABC123": {}, "ALR-LAB-1": {}},
+               live={"ALR-LIVE-ABC123": {}, "ALR-LAB-1": {}})
+    LD.DIR = os.path.join(tmp, "tickets_en_directo")  # la mesa de tickets en directo, también en una carpeta temporal
+    LD.STATE, LD.HISTORY = os.path.join(LD.DIR, "estado.json"), os.path.join(LD.DIR, "historial.jsonl")
+    desk = A.S["desk"] = LD.LiveDesk(A.S)
+    for t in (live, siem):
+        desk.tickets[t["ticket_id"]] = t
+        desk.members[t["alert_ids"][0]] = t["ticket_id"]
 
     r = A.demo_reset()
     if r.get("live_tickets_removed") != 1:
         fails.append(f"el reinicio debería quitar 1 ticket de «En directo»: {r}")
+    if "TKT-LIVE-0002" not in A.S["by_ticket"] or "ALR-LAB-1" not in A.S["results"]:
+        fails.append("el reinicio ha quitado un ticket del SIEM en directo, que es vigilancia real")
     for p, txt in before.items():
         if not os.path.exists(p) or open(p, encoding="utf-8").read() != txt:
             fails.append(f"el reinicio ha tocado la auditoría: {os.path.basename(p)}")
     if A.S["by_ticket"]["TKT-INC-0004"]["executed_actions"] != [act]:
         fails.append("el reinicio ha quitado acciones ejecutadas de un ticket")
-    if "TKT-LIVE-0001-01" in A.S["reports"] or "ALR-LIVE-ABC123" in A.S["ds"].alerts:
+    if "TKT-LIVE-0001" in A.S["reports"] or "ALR-LIVE-ABC123" in A.S["ds"].alerts or "TKT-LIVE-0001" in A.S["by_ticket"]:
         fails.append("quedan restos de «En directo» (informe o alerta) tras el reinicio")
 
     try:  # cuadre con la API simulada: solo si está arrancada
