@@ -754,7 +754,7 @@ const RT = {
   loop() {
     const f = t => { if (!this.playing) return; const dt = Math.min(0.25, (t - this.last) / 1000); this.last = t;
       const target = Math.min(this.d.tmax, this.now + this.speed * dt); const stop = this.advance(target);
-      if (stop) { this.pause(); this.render(); this.openAlert(stop.id); return; }
+      if (stop) { this.pause(); this.render(); this.openAlert(stop.id); if (this.onStop) this.onStop(stop); return; }
       this.now = target; this.render(); if (this.now >= this.d.tmax) { this.pause(); toast("Fin del periodo: revisión final hecha con todo lo ocurrido"); return; }
       if (this.speed <= 600) this.fetchTicker(); this.raf = requestAnimationFrame(f); };
     this.raf = requestAnimationFrame(f);
@@ -775,14 +775,20 @@ const RT = {
         const notable = s0.e || s0.s >= 2 || d.ver[s0.v] === "needs_more_info";
         if (!fast || notable) this.card(a, s0); else { st.agg++; }
         if (s0.s >= 3 && $("#rt-vigon").checked && this.speed <= 3600) this.vig(a.id);
-        if (this.hit(a, s0) || forceOne) { this.now = a.t; return a; }
+        // al parar, también las reevaluaciones que provoca esta llegada (p. ej. el adjunto que pasa a crítico al ejecutarse)
+        if (this.hit(a, s0) || forceOne) { this.now = a.t; this.chg(a.t, false, false); return a; }
       }
     }
+    return this.chg(target, silent, true);
+  },
+  chg(target, silent, canStop) {
+    // Reevaluaciones hasta target (en orden); devuelve la alerta en la que parar si se pide «un cambio de criterio»
+    const d = this.d, st = this.st;
     while (this.ci < this.changes.length && this.changes[this.ci].t <= target) {
       const { a } = this.changes[this.ci++]; if (!st.cur[a.id]) continue; const prev = st.cur[a.id], nx = this.stateOf(a, a.c.t);
       st.cur[a.id] = nx; if (!prev.e && d.ver[prev.v] !== "needs_more_info") st.auto--; if (!nx.e && d.ver[nx.v] !== "needs_more_info") st.auto++;
       const tk = a.g ? st.tk[this.root(a.id)] : null; if (tk && nx.s >= tk.sev) { if (nx.s > tk.sev) tk.hist.push([a.c.t, nx.s]); tk.sev = nx.s; tk.title = nx.title; } if (tk && nx.e) tk.esc = 1;
-      if (!silent) { this.recard(a, prev, nx); if (this.bps.has("change")) { this.now = a.c.t; return a; } }
+      if (!silent) { this.recard(a, prev, nx); if (canStop && this.bps.has("change")) { this.now = a.c.t; return a; } }
     }
     return null;
   },
@@ -866,12 +872,13 @@ const RT = {
   },
   async openAlert(id) {
     $$("#rt-feed .card").forEach(c => c.classList.toggle("sel", c.dataset.id === id));
-    const r = await api(`/api/replay/alert/${id}?at=arrival`); const f = r.final;
-    const differs = f.verdict !== r.verdict || f.severity !== r.severity || f.escalate !== r.escalation.escalate;
+    const r = await api(`/api/replay/alert/${id}?at=arrival`), d = this.d;
+    // La reevaluación solo se enseña si ya ha ocurrido en el reloj de la reproducción: nada del futuro
+    const row = this.st && this.st.row[id], ch = row && row.c && this.now >= row.c.t ? row.c : null;
     $("#sheeth").innerHTML = `<div><div class="d-top">${sv(r.severity)}<span class="sevword">${VERD[r.verdict]}, severidad ${SEVW[r.severity].toLowerCase()}</span><span class="mono muted">${r.alert_id}</span><span class="muted">${r.rule_id}, ${r.triage_ms} ms</span></div>
       <h2 class="d-title" style="font-size:19px;margin:8px 0 0">${esc(r.title)}</h2><div class="small dim" style="margin-top:4px">Lo que sabía la IA al llegar la alerta, el ${when(r.created_at)}. Nada posterior: ni logs, ni alertas, ni informes de sandbox, vulnerabilidades, RRHH o inteligencia con fecha posterior. Solo dos excepciones, que son conocimiento de base: la prevalencia de dominios y binarios en la flota y el calendario de cambios aprobados.</div></div><button class="btn" id="shclose">Cerrar</button>`;
     $("#shclose").onclick = closeSheet;
-    $("#sheetb").innerHTML = `${differs ? `<div class="inj" style="margin-bottom:14px"><b>↻</b><div>Con lo que pasó después, la IA reevaluó este caso: <b>${VERD[f.verdict]}, ${SEVW[f.severity].toLowerCase()}${f.escalate ? ", sube al N2" : ""}</b>. ${esc(f.title)}</div></div>` : ""}
+    $("#sheetb").innerHTML = `${ch ? `<div class="inj" style="margin-bottom:14px"><b>↻</b><div>A las ${fmtHour.format(new Date(ch.t * 1000))}, ${esc(ch.why)}, la IA reevaluó este caso: <b>${VERD[d.ver[ch.f[0]]]}, ${SEVW[d.sev[ch.f[1]]].toLowerCase()}${ch.f[2] ? ", sube al N2" : ""}</b>. ${esc(ch.ft)}</div></div>` : ""}
       <p class="summary" style="margin-bottom:14px">${esc(r.summary)}</p>
       <div class="decide" style="grid-template-columns:1fr 1fr"><div class="ai"><h4>Criticidad que da la IA</h4><div class="vbig">${SEVW[r.severity]}</div><div class="math">${mathSteps(r.severity_rationale)}</div><div class="esc">${r.escalation.escalate ? `<b>Sube a ${esc(r.escalation.to)}.</b> ${esc(r.escalation.reason)}` : "<b>No necesita a nadie.</b>"}</div></div>
         <div class="hu"><h4>Vigía</h4><div class="vigout" id="rtvig"><button class="btn solid" id="rtvigbtn">Analizar esta alerta</button></div></div></div>
@@ -903,7 +910,7 @@ async function loadDefensa() {
       <p class="small dim" style="margin:16px 0 6px">O pega el contenido:</p><textarea id="deftxt" style="width:100%;height:160px;max-width:900px;display:block;border:1px solid var(--rule);border-radius:8px;padding:10px;font:12px var(--mono);background:var(--paper);color:var(--ink)" placeholder='{"alert_id": "...", "rule_id": "UC-...", ...}'></textarea>
       <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><button class="btn solid" id="defgo">Cargar e investigar</button><button class="btn" id="defens">Ensayar con 10 alertas reales de Tarvia</button><span class="small muted">Plan B por terminal: <span class="mono">../.venv/bin/python -m soc.defensa alertas.jsonl</span> y reinicia la web.</span></div>`;
     const srcOf = name => { const n = name.toLowerCase(); if (n.startsWith("alert")) return null; const h = d.sources.filter(x => n === x || [".", "_", "-"].some(c => n.startsWith(x + c))); return h.sort((a, b) => b.length - a.length)[0] || null; };
-    const send = async text => { try { toast("Investigando las alertas…"); await api("/api/defensa", { method: "POST", body: text }); S.wfCounts = null; toast("Alertas de la defensa cargadas"); loadDefensa(); } catch (e) { toast("No se han podido cargar las alertas: " + e.message); } };
+    const send = async text => { try { toast("Investigando las alertas…"); await api("/api/defensa", { method: "POST", body: text }); S.wfCounts = null; toast("Alertas de la defensa cargadas"); await loadDefensa(); if (Demo.on) demoGo(Demo.i); } catch (e) { toast("No se han podido cargar las alertas: " + e.message); } };
     const sendFiles = async files => {
       files = [...files]; const logs = files.filter(f => srcOf(f.name)), al = files.filter(f => !srcOf(f.name));
       if (al.length !== 1) return toast(al.length ? "Suelta un solo fichero de alertas (los de logs pueden ir varios)." : "Falta el fichero de alertas: los logs solos no se investigan.");
@@ -1045,7 +1052,7 @@ async function guide(i = 0, reload) {
   $("#gsum").innerHTML = `<h4>Lo que ha averiguado la IA</h4><p class="gs"><b>${esc(x.title)}</b>. ${esc(x.summary)}</p>${x.injection ? `<span class="tag line">Intentaba manipular a la IA</span>` : ""}${x.dataset_twin ? `<p class="small muted">Ya estaba en el dataset (${esc(x.dataset_twin.alert_id)}, ${esc(x.dataset_twin.ticket_id)}).</p>` : ""}`;
   gBar(`Alerta ${G.i + 1} de ${G.items.length}`);
   vigNote($("#gvig"), x.alert_id);
-  if (SYNC) return;  // capturas: sin avance automático
+  if (SYNC || Demo.on) return;  // capturas, o dentro del Modo demo (allí manda la demo): sin avance automático
   if (!(await gw(12000, run))) return;
   if (G.i < G.items.length - 1) guide(G.i + 1); else guideReport();
 }
@@ -1094,7 +1101,7 @@ async function guideReport() {
   $("#gjson").onclick = () => { const blob = new Blob([JSON.stringify({ generado: new Date().toISOString(), resumen: { alertas: n, prioridad_media: Math.round(it.reduce((a, x) => a + x.priority, 0) / n), incidentes: tp, descartadas: disc, necesitan_persona: hum, pct_sin_escalar: auto, pct_cerradas_por_ia: Math.round(disc / n * 100), ms_ia: msIA, min_n1_estimados: minN1, revisadas: rv.length, coinciden: agree }, alertas: it.map(({ trace, raw, ...x }) => x) }, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "informe_demo_defensa.json"; a.click(); };
 }
 document.addEventListener("keydown", e => {
-  if ($("#gdbox").hidden || S.view !== "defensa" || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+  if ($("#gdbox").hidden || Demo.on || S.view !== "defensa" || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
   const k = { ArrowRight: "next", ArrowLeft: "prev", " ": "play", Escape: "exit" }[e.key]; if (!k) return;
   e.preventDefault(); e.stopPropagation(); gCmd(k);
 }, true);
@@ -1121,14 +1128,29 @@ async function ticketOf(aid) { return (await api("/api/alerts/" + aid)).ticket_i
 function hl(sel) { $$(".hl").forEach(e => e.classList.remove("hl")); if (!sel) return; setTimeout(() => { const e = $(sel); if (e) { e.classList.add("hl"); e.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 450); }
 async function demoDo(d, gen) {
   closeSheet(); $("#slide").classList.remove("open"); hl(null);
+  if (!$("#gdbox").hidden) { ++G.run; $("#gdbox").hidden = true; }  // la guía de Defensa no sigue sola detrás de otra pantalla
+  RT.onStop = null;
   if (d.type === "overview") { await setView("overview"); }
   if (d.type === "view") await setView(d.view);
   if (d.type === "ticket_of") await openTicketInQueue(await ticketOf(d.alert));
   if (d.type === "report_of") await openIncident(await ticketOf(d.alert));
   if (d.type === "alert") await openAlert(d.alert);
   if (d.type === "tracking") await openTracking(await ticketOf(d.alert));
-  if (d.type === "defensa") { await setView("defensa"); if (S.def && S.def.loaded) { G.play = true; guide(d.index || 0, true); } }
-  if (d.type === "realtime") { await setView("realtime"); await RT.open(); RT.seek(Date.parse(d.from) / 1000); RT.speed = d.speed || 3600; $("#rt-speed").value = String(RT.speed); RT.bps = new Set(d.pause_on || ["escalate"]); RT.renderBps(); if (gen === Demo.gen) RT.play(); }
+  // Defensa: la tabla de las alertas cargadas (guide: false), una alerta paso a paso (index) o el informe de todas
+  if (d.type === "defensa") { await setView("defensa"); if (gen !== Demo.gen) return; if (S.def && S.def.loaded && d.guide !== false) { G.seen.clear(); G.play = true; guide(d.index || 0, true); } }
+  if (d.type === "defensa_report") { await setView("defensa"); if (gen !== Demo.gen) return; if (S.def && S.def.loaded) await guideReport(); }
+  if (d.type === "realtime") {
+    await setView("realtime"); await RT.open(); RT.seek(Date.parse(d.from) / 1000); RT.speed = d.speed || 3600; $("#rt-speed").value = String(RT.speed);
+    RT.bps = new Set(d.pause_on || ["escalate"]); RT.bpText = (d.stop_text || "").toLowerCase(); RT.renderBps();
+    if (d.stop_text) { $("#rt-bptxt").value = d.stop_text; $("#rt-bptxt").classList.add("on"); }
+    // tras cada parada, sigue sola al cabo de resume_after s; en la última, close_after s después cierra la ficha y señala el incidente
+    let stops = 0; RT.onStop = () => {
+      const last = ++stops >= (d.stops || 2), ok = () => gen === Demo.gen && Demo.on;
+      if (!last && d.resume_after) setTimeout(() => { if (ok() && !RT.playing) RT.play(); }, d.resume_after * 1000);
+      if (last && d.close_after) setTimeout(() => { if (ok()) { closeSheet(); hl("#rt-inc .inc"); } }, d.close_after * 1000);
+    };
+    if (gen === Demo.gen) RT.play();
+  }
   if (d.type === "simulate") { await setView("simulator"); simSet([d.alert], d.title || "Simulación", d.mutation); }
   if (d.type === "live") { await setView("live"); const a = (await api("/api/alerts/" + d.alert)).raw_alert; $("#ta").value = JSON.stringify(a, null, 1); await sleep(700); if (gen === Demo.gen) runLive(); }
   if (d.type === "approve") {
@@ -1153,16 +1175,28 @@ function demoRender() {
   const mmss = x => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
   $("#demobar").innerHTML = `<div class="dsteps">${Demo.steps.map((x, j) => `<i class="${j < Demo.i ? "done" : j === Demo.i ? "on" : ""}"></i>`).join("")}</div>
     <div class="dtitle"><b>${esc(s.title)}</b><span>${mmss(el)} de ${mmss(tot)}${Demo.paused ? ", en pausa" : ""}</span></div>
-    ${Demo.notes ? `<div class="dsay">${esc(s.say)}</div>` : ""}<div class="dprog"><i style="width:${Math.min(100, 100 * (Date.now() - Demo.st0) / 1000 / s.seconds)}%"></i></div>`;
+    ${Demo.notes ? `<div class="dsay">${esc(demoSay(s))}</div>` : ""}<div class="dprog"><i style="width:${Math.min(100, 100 * (Date.now() - Demo.st0) / 1000 / s.seconds)}%"></i></div>`;
 }
 function demoGo(i) { if (typeof RT !== "undefined") RT.pause(); Demo.i = Math.max(0, Math.min(Demo.steps.length - 1, i)); Demo.st0 = Date.now(); Demo.gen++; demoRender(); demoDo(Demo.steps[Demo.i].do, Demo.gen); }
-function demoTick() { if (Demo.paused || !Demo.on) return; const s = Demo.steps[Demo.i]; if ((Date.now() - Demo.st0) / 1000 >= s.seconds) { if (Demo.i < Demo.steps.length - 1) demoGo(Demo.i + 1); else Demo.paused = true; } demoRender(); }
+const defWaiting = s => (s.do.type || "").startsWith("defensa") && !(S.def && S.def.loaded);
+// Texto de apoyo: en los pasos de Defensa sale de las alertas que estén cargadas, no de un texto fijo
+function demoSay(s) {
+  if (!(s.do.type || "").startsWith("defensa")) return s.say;
+  if (defWaiting(s)) return "Primero cargad las alertas que os han dado: soltad el fichero en el recuadro o haced clic y elegidlo. La demo espera aquí hasta que estén.";
+  const it = S.def.items, c = v => it.filter(x => x.verdict === v).length;
+  const val = { n: it.length, n2: it.filter(x => x.escalate).length, tp: c("true_positive"), aut: c("benign_true_positive"), fp: c("false_positive"), nmi: c("needs_more_info"), ms: Math.round(S.def.seconds * 1000) };
+  return s.say.replace(/\{(\w+)\}/g, (m, k) => k in val ? String(val[k]) : m);
+}
+function demoTick() { if (Demo.paused || !Demo.on) return; const s = Demo.steps[Demo.i]; if (!defWaiting(s) && (Date.now() - Demo.st0) / 1000 >= s.seconds) { if (Demo.i < Demo.steps.length - 1) demoGo(Demo.i + 1); else Demo.paused = true; } demoRender(); }
 async function demoStart() {
   Demo.cfg = await (await fetch("demo.json", { cache: "no-store" })).json(); Demo.steps = Demo.cfg.steps;
   Demo.on = true; document.body.classList.add("demo"); Demo.t0 = Date.now(); Demo.paused = false; $("#demobtn").textContent = "Salir de la demo";
   demoGo(0); clearInterval(Demo.timer); Demo.timer = setInterval(demoTick, 250);
 }
-function demoStop() { Demo.on = false; Demo.gen++; clearInterval(Demo.timer); document.body.classList.remove("demo"); $("#slide").classList.remove("open"); hl(null); $("#demobtn").textContent = "Modo demo"; }
+function demoStop() {
+  Demo.on = false; Demo.gen++; clearInterval(Demo.timer); document.body.classList.remove("demo"); $("#slide").classList.remove("open"); hl(null); $("#demobtn").textContent = "Modo demo";
+  RT.onStop = null; if (RT.bpText) { RT.bpText = ""; RT.bps = new Set(["escalate"]); if (RT.d) RT.renderBps(); }  // Tiempo real vuelve a su parada normal
+}
 $("#demobtn").onclick = () => Demo.on ? demoStop() : demoStart();
 document.addEventListener("keydown", e => {
   if (["INPUT", "TEXTAREA"].includes(e.target.tagName)) return;

@@ -33,6 +33,15 @@ DECISIONS_LOG = os.path.join(OUT, "human_decisions.jsonl")
 app = FastAPI(title="Tarvia SOC · Triaje N1 con IA", version="1.0")
 from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
 app.add_middleware(GZipMiddleware, minimum_size=2048)
+
+
+@app.middleware("http")
+async def _ui_no_cache(request, call_next):
+    """La web (app.js, demo.json, index.html) se revalida siempre: tras un pull o un reinicio, F5 trae la versión nueva."""
+    resp = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 S = {"ds": None, "results": {}, "tickets": [], "by_ticket": {}, "reports": {}, "metrics": {}, "live": {}, "lock": threading.Lock(), "autonomy": "asistido"}
 
 

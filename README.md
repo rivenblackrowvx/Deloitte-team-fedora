@@ -290,12 +290,17 @@ La trama también marca lo que ninguna regla detectó.
 | En directo | Pega o elige una alerta y mira cómo se escribe la investigación paso a paso hasta el veredicto |
 | Registro | Lo ejecutado en la API simulada, con quién lo aprobó y el token. Es de solo añadir y se cuadra siempre con el registro de la API simulada: si allí consta algo que la web no tiene, lo recupera |
 
-Modo demo: botón «Modo demo» o tecla `d`. Son 5 pantallas en 1 min 45 s:
-1. El panel.
-2. El tiempo real (la IA solo ve el pasado).
-3. «No obedece al atacante» (inyección de órdenes en un correo).
-4. Prioridad de 0 a 100 y niveles de criticidad (la cola filtrada desde 60).
-5. La IA generativa en local o por API (Vigía analiza un caso y se señala el selector).
+Modo demo: botón «Modo demo» o tecla `d`. Empieza por las alertas que os den en la defensa y son 8 pantallas en 2 min 50 s:
+1. Las alertas de hoy: la tabla de Defensa con el resumen (cuántas suben al N2, ataques reales, autorizadas, falsos positivos). Si aún no hay ninguna cargada, la demo espera en esta pantalla a que se suelte el fichero en el recuadro y sigue sola cuando están.
+2. El mes entero: el panel con las 11.061 alertas.
+3. La alerta 1, paso a paso: el checklist del N1 hecho por la IA, cada consulta, la severidad y la decisión.
+4. La alerta 1, en tiempo real (la IA solo ve el pasado): se para a las 11:08 en el adjunto a Marta (media), sigue sola, se para a las 11:31 en la ejecución (crítica y al N2) y señala el incidente que ya une las dos.
+5. La alerta 2 intenta engañar a la IA (inyección de órdenes en un correo).
+6. Prioridad de 0 a 100 y niveles de criticidad (la cola filtrada desde 60).
+7. La IA generativa en local o por API (Vigía analiza el fraude de IBAN de la alerta 3 y se señala el selector).
+8. El informe de las alertas de hoy.
+
+Las pantallas 3, 4, 5 y 7 hablan de las alertas 1, 2 y 3 del set de la organización (`demo_alertas_comunes.jsonl`); con otro set, cambiad en `ui/demo.json` el `index` y las alertas de esos pasos. En los pasos de Defensa, las cifras del texto de apoyo salen de las alertas cargadas.
 
 El guion está en `ui/demo.json`. Teclas: → / espacio para avanzar, ← para volver, P para pausar, N para ocultar las notas, Esc para salir.
 
