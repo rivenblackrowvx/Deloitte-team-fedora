@@ -29,6 +29,12 @@ Enlaces directos de la UI:
 
 El modo demo recorre, una por pantalla, las alertas cargadas en Defensa (`GET /api/defensa/demo`). Si no hay ninguna cargada, no arranca y abre Defensa.
 
+## SIEM en directo
+| Endpoint | Qué hace |
+|---|---|
+| `GET /api/siem` | `{url, connected, since, error, events, triaged, last, alerts, items[]}`. Cada item es una alerta del SIEM con lo que ha concluido la IA del SOC: `alert_id, created_at, rule_id, siem_rule_name, src, siem_severity, siem_score, updates, triaged` y, si ya está triada, `verdict, severity, title, confidence, priority, escalate, ticket_id`. La más reciente primero |
+| `GET /api/siem/{alert_id}` | La alerta triada, como `/api/triage`: `{assessments:[…con traza], tickets:[…], siem:{la alerta tal como la dio el SIEM}}`. 404 si aún no está triada |
+
 ## Alertas de la defensa
 | Endpoint | Qué hace |
 |---|---|

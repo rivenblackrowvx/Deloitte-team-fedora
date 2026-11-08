@@ -287,12 +287,25 @@ La trama también marca lo que ninguna regla detectó.
 | Panel (embudo) | El embudo animado: las 11.061 alertas caen al gris (resueltas, agrupadas por motivo) o vuelan en negro a los tickets que suben al N2. Debajo, los incidentes sobre las 4 semanas (fines de semana en trama, cuando nadie mira la consola) y qué hace la IA con cada regla. Todo es clicable |
 | Cola | Tres columnas: tickets ordenados por **prioridad de 0 a 100**, con los niveles de criticidad arriba (clic en uno para filtrar desde su franja) y un deslizador de prioridad mínima; detalle con «Lo que ha decidido la IA» (con la prioridad y cómo se calcula) frente a «Lo que decides tú» (aprobaciones con nombre); contexto (afectados, alertas con su traza, inteligencia, MITRE) |
 | Investigar | La cadena de ataque en carriles por fuente, con el tiempo comprimido, más el plan de contención ejecutable, a quién avisar y los huecos de detección |
-| En directo | Pega o elige una alerta y mira cómo se escribe la investigación paso a paso hasta el veredicto |
+| En directo | **SIEM en directo**: si hay un SIEM escuchando (ver abajo), cada alerta que genera aparece aquí al momento, triada por la IA del SOC, con su traza, su veredicto y la nota de Vigía. Además, pega o elige una alerta y mira cómo se escribe la investigación paso a paso hasta el veredicto |
 | Registro | Lo ejecutado en la API simulada, con quién lo aprobó y el token. Es de solo añadir y se cuadra siempre con el registro de la API simulada: si allí consta algo que la web no tiene, lo recupera |
 
 Modo demo: botón «Modo demo» o tecla `d`. Son solo las alertas cargadas en Defensa, una por pantalla, para explicarlas una a una: datos de la alerta, el checklist del N1 hecho por la IA, cada consulta, la severidad, la decisión y la nota de Vigía. Las alertas se cargan antes, fuera de la demo, en la pestaña Defensa; si no hay ninguna cargada, el botón no arranca la demo y lleva a Defensa.
 
 Teclas: → o espacio, la siguiente alerta; ←, la anterior; N muestra u oculta el texto de apoyo (lo que ha concluido la IA, para quien presenta); Esc sale y vuelve a la tabla. Los números de arriba saltan a cualquier alerta.
+
+### SIEM en directo
+
+La web escucha un SIEM en tiempo real (`server/siem_link.py`). Por defecto busca uno en `http://127.0.0.1:8099`; se cambia con `TARVIA_SIEM_URL` y se apaga con `TARVIA_SIEM_URL=off`. Si no hay ninguno, espera en silencio y el punto «SIEM en directo» de la cabecera sale vacío.
+
+Con cada alerta nueva o que cambia, la web:
+1. Trae sus eventos del SIEM (`/api/eventos`) y los añade a los logs en memoria, igual que los logs de la defensa. El dataset no se toca.
+2. La tría con el mismo motor que el resto del SOC.
+3. Agrupa las alertas del SIEM entre sí en tickets `TKT-LIVE-SIEM-…`: un atacante que escanea, ataca la web y prueba contraseñas acaba en un solo incidente.
+
+Esos tickets salen en la Cola y en «En directo», pero no cuentan en las cifras del panel, que son las del dataset. Cuando llega una alerta estando en otra pestaña, sale un aviso.
+
+El SIEM tiene que ofrecer `/api/state` (las alertas que tiene), `/api/stream` (eventos SSE `alert`) y `/api/eventos?ids=…` (los eventos en el formato de `04_logs/`), con las alertas en el formato de `03_alertas/alertas.jsonl`. Así lo hace el mini SIEM de laboratorio del equipo, que no está en este repositorio.
 
 En cualquier listado vertical (Cola, Seguimiento, Investigar, Simulador, Defensa y Tiempo real), las flechas ↑ ↓ mueven la selección y abren el caso.
 

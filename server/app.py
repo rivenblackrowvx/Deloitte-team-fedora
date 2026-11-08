@@ -24,6 +24,7 @@ from soc import timeutil as T  # noqa: E402
 from soc import priority as PR  # noqa: E402
 from soc.data import Dataset  # noqa: E402
 from soc.tools import Toolkit  # noqa: E402
+from server import siem_link as SL  # noqa: E402
 
 MOCK_API = os.environ.get("TARVIA_MOCK_API", "http://127.0.0.1:8000")
 OUT = os.path.join(ROOT, "out")
@@ -123,6 +124,8 @@ def _apply_defensa(d):
 @app.on_event("startup")
 def startup():
     _load()
+    S["siem_link"] = SL.SiemLink(S)  # la IA tría en directo lo que llega del SIEM (si hay uno escuchando)
+    S["siem_link"].start()
 
 
 def _brief(t):
@@ -269,6 +272,25 @@ def triage(payload: dict | list = Body(...)):
     return {"assessments": list(res.values()), "tickets": [_brief(t) for t in tks]}
 
 
+@app.get("/api/siem")
+def siem_status():
+    """El SIEM en directo: si está conectado y sus alertas, cada una con lo que ha concluido la IA del SOC (la más reciente primero)."""
+    link = S.get("siem_link")
+    if not link:
+        return {"url": SL.URL, "connected": False, "error": "sin arrancar", "alerts": 0, "items": []}
+    return link.status()
+
+
+@app.get("/api/siem/{aid}")
+def siem_alert(aid: str):
+    """Una alerta del SIEM triada por la IA del SOC, con la traza completa (lo mismo que devuelve /api/triage)."""
+    link, r = S.get("siem_link"), S["results"].get(aid)
+    if not link or aid not in link.siem or not r:
+        raise HTTPException(404, "Esa alerta del SIEM aún no se ha triado")
+    t = S["by_ticket"].get(r.get("ticket_id"))
+    return {"assessments": [r], "tickets": [_brief(t)] if t else [], "siem": {k: v for k, v in link.siem[aid].items() if k not in ("_sent",)}}
+
+
 @app.get("/api/sample-alerts")
 def sample_alerts(n: int = 12):
     """Alertas de ejemplo para la demo en directo (de la muestra de desarrollo)."""
@@ -370,7 +392,8 @@ def decision(tid: str, body: dict = Body(...)):
 def _drop_live():
     """Quita los tickets de prueba de «En directo» (y sus informes, resultados y alertas), sin dejar referencias colgando."""
     ds = S["ds"]
-    live = [t for t in S["tickets"] if t["ticket_id"].startswith("TKT-LIVE")]
+    is_test = lambda tid: tid.startswith("TKT-LIVE") and not tid.startswith(SL.PREFIX)  # lo del SIEM en directo es vigilancia real: se queda
+    live = [t for t in S["tickets"] if is_test(t["ticket_id"])]
     for t in live:
         S["reports"].pop(t["ticket_id"], None)
         for aid in t["alert_ids"]:
@@ -382,7 +405,7 @@ def _drop_live():
                     if aid in ds.alert_idx.get(k, []):
                         ds.alert_idx[k].remove(aid)
                 ds.alerts.pop(aid, None)
-    S["tickets"] = [t for t in S["tickets"] if not t["ticket_id"].startswith("TKT-LIVE")]
+    S["tickets"] = [t for t in S["tickets"] if not is_test(t["ticket_id"])]
     S["by_ticket"] = {t["ticket_id"]: t for t in S["tickets"]}
     return len(live)
 

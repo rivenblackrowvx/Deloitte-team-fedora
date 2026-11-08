@@ -452,12 +452,54 @@ async function loadLive() {
     const feat = await Promise.all(FEATURED.map(id => api("/api/alerts/" + id).then(r => r.raw_alert).catch(() => null)));
     S.samples = [...feat.filter(Boolean), ...(await api("/api/sample-alerts?n=30"))];
   }
-  $("#samples").innerHTML = `<div class="qfilters" style="border-top:1px solid var(--fog)"><h4 style="margin:0">Ejemplos para probar</h4><span class="qcount">Los cinco primeros son casos reales del dataset</span></div>` +
+  $("#samples").innerHTML = `<div id="siemfeed"></div><div class="qfilters" style="border-top:1px solid var(--fog)"><h4 style="margin:0">Ejemplos para probar</h4><span class="qcount">Los cinco primeros son casos reales del dataset</span></div>` +
     S.samples.map((a, i) => `<div class="srow" data-s="${i}">${sv(a.severity || "low")}<div><div style="font-weight:560">${esc(a.rule_name || a.rule_id)}</div><div class="muted small">${esc(a.alert_id)}, ${when(a.created_at)}</div></div></div>`).join("");
   $$("#samples .srow").forEach(r => r.onclick = () => { $("#ta").value = JSON.stringify(S.samples[+r.dataset.s], null, 1); runLive(); });
   $("#file").onchange = async e => { $("#ta").value = await e.target.files[0].text(); };
   $("#go").onclick = runLive;
+  S.siemSig = null; siemTick();
 }
+
+// --- SIEM en directo: lo que genera el SIEM, triado al momento por la IA del SOC (el servidor escucha el SIEM y lo tría)
+const fmtSec = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+async function siemTick() {
+  let d; try { d = await api("/api/siem"); } catch (e) { return; }
+  S.siem = d;
+  $("#st-siem").classList.toggle("on", !!d.connected);
+  $("#st-siem").parentElement.title = d.connected ? `Conectado a ${d.url}: la IA tría cada alerta del SIEM al llegar` : `Sin SIEM en ${d.url}${d.error ? " (" + d.error + ")" : ""}`;
+  const items = d.items || [], fresh = items.filter(x => x.triaged && !S.siemSeen?.has(x.alert_id + "|" + x.severity));
+  if (S.siemSeen) {
+    for (const x of fresh.slice(0, 3)) if (S.view !== "live") toast(`SIEM: ${x.title} · ${VERD[x.verdict]}, ${SEVW[x.severity].toLowerCase()}`);
+  } else S.siemSeen = new Set();
+  items.forEach(x => x.triaged && S.siemSeen.add(x.alert_id + "|" + x.severity));
+  if (S.view !== "live" || !$("#siemfeed")) return;
+  const sig = JSON.stringify([d.connected, d.events, items.map(x => [x.alert_id, x.severity, x.verdict, x.priority, x.updates])]);
+  if (sig !== S.siemSig) { S.siemSig = sig; siemRender(d); }
+  const top = items.find(x => x.triaged);  // sigue la última si nadie ha elegido otra hace poco
+  const idle = !S.liveBusy && !$("#livetrace").children.length;  // nada abierto en el centro: se muestra la última del SIEM
+  if (top && !S.liveBusy && ((fresh.some(x => x.alert_id === top.alert_id) && Date.now() - (S.siemPick || 0) > 60000) || (idle && !S.siemSel))) siemOpen(top.alert_id);
+}
+function siemRender(d) {
+  const items = d.items || [];
+  $("#siemfeed").innerHTML = `<div class="siemh"><h4>SIEM en directo</h4><span>${d.connected ? `conectado · ${items.length} alerta${items.length === 1 ? "" : "s"} · ${nf(d.events || 0)} eventos traídos` : "sin conexión"}</span></div>` +
+    (items.length ? items.map(x => `<div class="srow ${x.alert_id === S.siemSel ? "on" : ""}" data-sa="${esc(x.alert_id)}">${sv(x.severity || x.siem_severity || "low")}<div>
+      <div style="font-weight:560">${esc(x.title || x.siem_rule_name)}</div>
+      <div class="muted small">${esc(x.rule_id)} · ${esc(x.src || "—")} · ${x.created_at ? fmtSec.format(new Date(x.created_at)) : ""}${x.triaged ? ` · ${VERD[x.verdict]} · prioridad ${x.priority ?? "—"}` : " · triando…"}${x.updates > 1 ? ` · ${x.updates} actualizaciones` : ""}</div></div></div>`).join("")
+      : `<div class="siemempty">${d.connected ? "Conectado. Cuando el SIEM genere una alerta, la IA la triará aquí al momento." : `No hay ningún SIEM escuchando en <span class="mono">${esc(d.url)}</span>. Arráncalo y aparecerá solo.`}</div>`);
+  $$("#siemfeed [data-sa]").forEach(r => r.onclick = () => { S.siemPick = Date.now(); siemOpen(r.dataset.sa); });
+}
+async function siemOpen(aid) {
+  let r; try { r = await api("/api/siem/" + encodeURIComponent(aid)); } catch (e) { return toast(e.message); }
+  S.siemSel = aid; $$("#siemfeed [data-sa]").forEach(x => x.classList.toggle("on", x.dataset.sa === aid));
+  const a = r.assessments[0], sa = r.siem || {};
+  $("#livestate").innerHTML = `Alerta del SIEM <span class="mono">${esc(aid)}</span>, triada por la IA del SOC en ${String(a.triage_ms).replace(".", ",")} ms con ${a.trace.length} consultas`;
+  $("#livetrace").innerHTML = a.trace.map(stepHTML).join("");  // todo de golpe: sin animación
+  renderLiveVerdict(a, r);
+  $("#liveverdict").insertAdjacentHTML("afterbegin", `<div class="small muted" style="margin-bottom:10px">En el SIEM: ${esc(sa.rule_name || "")} · ${SEVW[sa.severity] || ""}${sa._score != null ? ` · criticidad ${sa._score}/100` : ""}</div>`);
+  $("#liveverdict").insertAdjacentHTML("beforeend", `<section class="sec" style="margin-top:16px"><h4>Vigía</h4><div class="defnote" id="livevig"></div></section>`);
+  vigNote($("#livevig"), aid);
+}
+setInterval(siemTick, 2000);
 function parseAlerts(txt) {
   txt = txt.trim();
   if (txt.startsWith("[")) return JSON.parse(txt);

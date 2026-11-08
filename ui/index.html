@@ -212,6 +212,10 @@ h4{font-size:12.5px;font-weight:700;margin:0 0 8px}
 #v-live{grid-template-columns:340px 1fr 400px}
 .srow{padding:10px 14px;border-bottom:1px solid var(--mist);cursor:pointer;display:grid;grid-template-columns:14px 1fr;gap:10px;font-size:12.5px}
 .srow:hover{background:var(--mist)}
+.srow.on{background:var(--mist);box-shadow:inset 3px 0 0 var(--ink)}
+.siemh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:12px 14px 8px;border-top:1px solid var(--fog)}
+.siemh h4{margin:0}.siemh span{font-size:11.5px;color:var(--ash)}
+.siemempty{padding:4px 14px 14px;font-size:12.5px;color:var(--graphite)}
 .paste{padding:12px 14px;border-bottom:1px solid var(--fog);display:grid;gap:8px}
 .paste textarea{width:100%;height:110px;border:1px solid var(--fog);border-radius:6px;padding:8px;font:11.5px var(--mono);resize:vertical}
 .livehead{padding:18px 26px;border-bottom:1px solid var(--fog);display:flex;align-items:center;gap:12px}
@@ -551,7 +555,7 @@ body.sync *{animation:none!important;transition:none!important}
   <div class="brand">T/S</div>
   <div class="brandtxt">Tarvia SOC<span>Triaje N1 con IA</span></div>
   <div class="search"><input id="gsearch" placeholder="Buscar en los tickets: usuario, equipo, IP, alerta…" aria-label="Buscar"></div>
-  <div class="status"><span><b id="st-api"></b>API simulada del SOC</span><span><b id="st-llm"></b><select id="llmmode" title="Qué IA generativa usa Vigía"><option value="api">IA: LLM de la UAB (ornith)</option><option value="local">IA: local en Ollama</option></select></span></div>
+  <div class="status"><span><b id="st-siem"></b>SIEM en directo</span><span><b id="st-api"></b>API simulada del SOC</span><span><b id="st-llm"></b><select id="llmmode" title="Qué IA generativa usa Vigía"><option value="api">IA: LLM de la UAB (ornith)</option><option value="local">IA: local en Ollama</option></select></span></div>
   <button class="demobtn" id="demobtn">Modo demo</button>
 </header>
 <nav class="rail" aria-label="Secciones">
