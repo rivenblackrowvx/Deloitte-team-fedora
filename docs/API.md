@@ -27,10 +27,7 @@ Enlaces directos de la UI:
 - `/?v=incidents` abre una pestaña concreta.
 - `/?demo` arranca el modo demo.
 
-El guion del modo demo está en `ui/demo.json`. Para cada paso se indica:
-- `seconds`: duración;
-- `say`: lo que dice el ponente;
-- `do`: lo que hace la pantalla. Puede ser `view`, `ticket_of` (alerta), `report_of`, `live`, `approve` o `slide`, y opcionalmente `highlight` con un selector CSS.
+El modo demo recorre, una por pantalla, las alertas cargadas en Defensa (`GET /api/defensa/demo`). Si no hay ninguna cargada, no arranca y abre Defensa.
 
 ## Alertas de la defensa
 | Endpoint | Qué hace |

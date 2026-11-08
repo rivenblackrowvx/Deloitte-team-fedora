@@ -37,7 +37,7 @@ app.add_middleware(GZipMiddleware, minimum_size=2048)
 
 @app.middleware("http")
 async def _ui_no_cache(request, call_next):
-    """La web (app.js, demo.json, index.html) se revalida siempre: tras un pull o un reinicio, F5 trae la versión nueva."""
+    """La web (app.js, index.html) se revalida siempre: tras un pull o un reinicio, F5 trae la versión nueva."""
     resp = await call_next(request)
     if not request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-cache"
@@ -577,12 +577,12 @@ VIGIA_LOG = os.path.join(OUT, "vigia_desacuerdos.jsonl")
 def _vigia_check(ticket_id, text, source):
     """Si Vigía discrepa del motor («ACUERDO: no»), el caso pasa a una persona; si vuelve a estar de acuerdo, se levanta."""
     t = S["by_ticket"].get(ticket_id)
-    ag = llm.agreement(text or "")
-    if t is None or ag is None:
+    r = llm.agreement_line(text or "")
+    if t is None or r is None:
         return
-    line = next((l.strip() for l in reversed(text.strip().splitlines()) if l.strip().lower().startswith("acuerdo")), "")
+    ag, why = r
     rec = {"timestamp": T.iso(dt.datetime.now(T.UTC)), "ticket_id": ticket_id, "agree": bool(ag), "model": llm.current_model(), "source": source,
-           "why": line.split(":", 1)[-1].strip(" .")[:300]}
+           "why": why[:300]}
     with open(VIGIA_LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     t["vigia_disagrees"] = None if ag else rec
@@ -662,16 +662,17 @@ def _alert_item(aid, at):
 
 
 @app.post("/api/llm/alert")
-def llm_alert(body: dict = Body(...)):
+def llm_alert(body: dict = Body(...), cached: bool = False):
+    """Nota de Vigía sobre una alerta, escrita en directo cada vez. El texto guardado solo sale con ?cached=true o si la IA no está disponible (y lo dice)."""
     aid, at, short = body["alert_id"], body.get("at", "arrival"), bool(body.get("short"))
     key = f"alert|{aid}|{at}|{'short' if short else 'full'}"
     dr = (S.get("defensa") or {}).get("results", {}).get(aid)
     if dr is not None:  # alertas de la defensa: la clave lleva la huella del triaje, para no reutilizar notas de otra carga con el mismo ID
         key += "|" + __import__("hashlib").sha1(json.dumps([dr["title"], dr["verdict"], dr["severity"], dr["summary"]], ensure_ascii=False).encode()).hexdigest()[:10]
-    c = llm.cached(key)
-    if c:
+    c, live = llm.cached(key), _cached_status("llm", llm.available)["available"]
+    if c and (cached or not live):
         return _cached_resp(c)
-    if not _cached_status("llm", llm.available)["available"]:
+    if not live:
         raise HTTPException(503, llm.available()["reason"])
     r = _alert_item(aid, at)
     item = {"alert_id": aid, "rule_id": r["rule_id"], "title": r["title"], "verdict": r["verdict"], "confidence": r["confidence"], "severity": r["severity"],

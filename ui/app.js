@@ -511,6 +511,8 @@ $("#exp").onclick = () => location.href = "/api/export/tickets.jsonl";
 
 // ------------------------------------------------------------------------------------------- Vigía (IA local con Ollama)
 function md(t) {
+  // «ACUERDO: sí|no» al final de un párrafo (las notas cortas lo escriben en la misma línea) va a su propia línea
+  t = String(t || "").replace(/[ \t]*\*{0,2}ACUERDO:\*{0,2}[ \t]*(sí|si|no|SÍ|SI|NO|Sí|Si|No)(?=$|[\s.,:;*])/gm, "\nACUERDO: $1");
   const lines = esc(t).split("\n"); let out = "", ul = false;
   for (let l of lines) {
     l = l.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
@@ -910,7 +912,7 @@ async function loadDefensa() {
       <p class="small dim" style="margin:16px 0 6px">O pega el contenido:</p><textarea id="deftxt" style="width:100%;height:160px;max-width:900px;display:block;border:1px solid var(--rule);border-radius:8px;padding:10px;font:12px var(--mono);background:var(--paper);color:var(--ink)" placeholder='{"alert_id": "...", "rule_id": "UC-...", ...}'></textarea>
       <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><button class="btn solid" id="defgo">Cargar e investigar</button><button class="btn" id="defens">Ensayar con 10 alertas reales de Tarvia</button><span class="small muted">Plan B por terminal: <span class="mono">../.venv/bin/python -m soc.defensa alertas.jsonl</span> y reinicia la web.</span></div>`;
     const srcOf = name => { const n = name.toLowerCase(); if (n.startsWith("alert")) return null; const h = d.sources.filter(x => n === x || [".", "_", "-"].some(c => n.startsWith(x + c))); return h.sort((a, b) => b.length - a.length)[0] || null; };
-    const send = async text => { try { toast("Investigando las alertas…"); await api("/api/defensa", { method: "POST", body: text }); S.wfCounts = null; toast("Alertas de la defensa cargadas"); await loadDefensa(); if (Demo.on) demoGo(Demo.i); } catch (e) { toast("No se han podido cargar las alertas: " + e.message); } };
+    const send = async text => { try { toast("Investigando las alertas…"); await api("/api/defensa", { method: "POST", body: text }); S.wfCounts = null; toast("Alertas de la defensa cargadas"); loadDefensa(); } catch (e) { toast("No se han podido cargar las alertas: " + e.message); } };
     const sendFiles = async files => {
       files = [...files]; const logs = files.filter(f => srcOf(f.name)), al = files.filter(f => !srcOf(f.name));
       if (al.length !== 1) return toast(al.length ? "Suelta un solo fichero de alertas (los de logs pueden ir varios)." : "Falta el fichero de alertas: los logs solos no se investigan.");
@@ -988,7 +990,7 @@ function gCmd(c) {
   if (c === "speed") { G.speed = G.speed === 1 ? 2 : 1; return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
   if (c === "exp") { document.body.classList.toggle("gexp"); return gBar(G.rep ? "Informe de la demo" : `Alerta ${G.i + 1} de ${G.items.length}`); }
   if (c === "report") return guideReport();
-  if (c === "exit") { ++G.run; $("#gdbox").hidden = true; return loadDefensa(); }
+  if (c === "exit") { if (Demo.on) return demoStop(); ++G.run; $("#gdbox").hidden = true; return loadDefensa(); }
 }
 const ckHTML = c => `<div class="gk ${c.state}"><span class="st ${c.state}" aria-hidden="true">${GST[c.state][0]}</span><div><div class="t">${c.n}. ${esc(c.title)} <span class="sw">${GST[c.state][1]}</span>${c.reduces ? ` <span class="tag line">Lo explica</span>` : ""}</div>
   <div class="g">${esc(c.guide)}</div><div class="l">${esc(c.line)}</div>${c.datum ? `<div class="d">${esc(c.datum)}</div>` : ""}</div></div>`;
@@ -1013,6 +1015,7 @@ function wireReview(x) {
 async function guide(i = 0, reload) {
   if (!G.items.length || reload) { try { G.items = (await api("/api/defensa/demo")).items; } catch (e) { return toast(e.message); } }
   G.rep = false; G.i = Math.max(0, Math.min(G.items.length - 1, i)); const run = ++G.run, x = G.items[G.i]; G.seen.add(G.i);
+  if (Demo.on && Demo.i !== G.i && Demo.steps[G.i]) { Demo.i = G.i; demoRender(); }  // los botones de la guía mueven también la demo
   $("#gdbox").hidden = false; gBar(`Alerta ${G.i + 1} de ${G.items.length}`);
   const raw = x.raw || {};
   $("#gdbody").className = "gcols";
@@ -1123,12 +1126,12 @@ document.addEventListener("keydown", e => {
 });
 
 // ------------------------------------------------------------------------------------------- modo demo
-const Demo = { on: false, i: -1, steps: [], cfg: null, t0: 0, st0: 0, paused: false, notes: true, timer: null, gen: 0 };
+const Demo = { on: false, i: -1, steps: [], notes: true, gen: 0 };
 async function ticketOf(aid) { return (await api("/api/alerts/" + aid)).ticket_id; }
 function hl(sel) { $$(".hl").forEach(e => e.classList.remove("hl")); if (!sel) return; setTimeout(() => { const e = $(sel); if (e) { e.classList.add("hl"); e.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 450); }
 async function demoDo(d, gen) {
   closeSheet(); $("#slide").classList.remove("open"); hl(null);
-  if (!$("#gdbox").hidden) { ++G.run; $("#gdbox").hidden = true; }  // la guía de Defensa no sigue sola detrás de otra pantalla
+  if (d.type !== "defensa" && !$("#gdbox").hidden) { ++G.run; $("#gdbox").hidden = true; }  // la guía de Defensa no sigue sola detrás de otra pantalla
   RT.onStop = null;
   if (d.type === "overview") { await setView("overview"); }
   if (d.type === "view") await setView(d.view);
@@ -1137,7 +1140,7 @@ async function demoDo(d, gen) {
   if (d.type === "alert") await openAlert(d.alert);
   if (d.type === "tracking") await openTracking(await ticketOf(d.alert));
   // Defensa: la tabla de las alertas cargadas (guide: false), una alerta paso a paso (index) o el informe de todas
-  if (d.type === "defensa") { await setView("defensa"); if (gen !== Demo.gen) return; if (S.def && S.def.loaded && d.guide !== false) { G.seen.clear(); G.play = true; guide(d.index || 0, true); } }
+  if (d.type === "defensa") { if (S.view !== "defensa") await setView("defensa"); if (gen !== Demo.gen) return; if (S.def && S.def.loaded && d.guide !== false) { G.play = true; guide(d.index || 0, true); } }
   if (d.type === "defensa_report") { await setView("defensa"); if (gen !== Demo.gen) return; if (S.def && S.def.loaded) await guideReport(); }
   if (d.type === "realtime") {
     await setView("realtime"); await RT.open(); RT.seek(Date.parse(d.from) / 1000); RT.speed = d.speed || 3600; $("#rt-speed").value = String(RT.speed);
@@ -1171,41 +1174,41 @@ async function demoDo(d, gen) {
   if (d.highlight) hl(d.highlight);
 }
 function demoRender() {
-  const s = Demo.steps[Demo.i]; if (!s) return; const el = (Date.now() - Demo.t0) / 1000, tot = Demo.cfg.total_seconds;
-  const mmss = x => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  const s = Demo.steps[Demo.i]; if (!s) return;
   $("#demobar").innerHTML = `<div class="dsteps">${Demo.steps.map((x, j) => `<i class="${j < Demo.i ? "done" : j === Demo.i ? "on" : ""}"></i>`).join("")}</div>
-    <div class="dtitle"><b>${esc(s.title)}</b><span>${mmss(el)} de ${mmss(tot)}${Demo.paused ? ", en pausa" : ""}</span></div>
-    ${Demo.notes ? `<div class="dsay">${esc(demoSay(s))}</div>` : ""}<div class="dprog"><i style="width:${Math.min(100, 100 * (Date.now() - Demo.st0) / 1000 / s.seconds)}%"></i></div>`;
+    <div class="dtitle"><b>${esc(s.title)}</b><span>→ siguiente · ← anterior · N notas · Esc salir</span></div>
+    ${Demo.notes ? `<div class="dsay">${esc(s.say)}</div>` : ""}`;
 }
-function demoGo(i) { if (typeof RT !== "undefined") RT.pause(); Demo.i = Math.max(0, Math.min(Demo.steps.length - 1, i)); Demo.st0 = Date.now(); Demo.gen++; demoRender(); demoDo(Demo.steps[Demo.i].do, Demo.gen); }
-const defWaiting = s => (s.do.type || "").startsWith("defensa") && !(S.def && S.def.loaded);
-// Texto de apoyo: en los pasos de Defensa sale de las alertas que estén cargadas, no de un texto fijo
-function demoSay(s) {
-  if (!(s.do.type || "").startsWith("defensa")) return s.say;
-  if (defWaiting(s)) return "Primero cargad las alertas que os han dado: soltad el fichero en el recuadro o haced clic y elegidlo. La demo espera aquí hasta que estén.";
-  const it = S.def.items, c = v => it.filter(x => x.verdict === v).length;
-  const val = { n: it.length, n2: it.filter(x => x.escalate).length, tp: c("true_positive"), aut: c("benign_true_positive"), fp: c("false_positive"), nmi: c("needs_more_info"), ms: Math.round(S.def.seconds * 1000) };
-  return s.say.replace(/\{(\w+)\}/g, (m, k) => k in val ? String(val[k]) : m);
+function demoGo(i) { if (!Demo.steps.length) return; Demo.i = Math.max(0, Math.min(Demo.steps.length - 1, i)); Demo.gen++; demoRender(); demoDo(Demo.steps[Demo.i].do, Demo.gen); }
+// Texto de apoyo de cada alerta para quien la presenta (N lo oculta): qué es, qué decide la IA y un motivo corto
+function alertSay(x) {
+  const cut = t => { t = String(t || "").replace(/^⚠\s*/, ""); if (t.length <= 150) return t; const k = t.lastIndexOf(" ", 150); return t.slice(0, k > 80 ? k : 150) + "…"; };
+  const why = x.injection ? "intentaba manipular a la IA: lo trata como dato y lo usa como prueba de ataque."
+    : cut(x.escalate ? x.escalate_reason : (x.checks.find(c => c.reduces) || {}).line || (x.reasoning || [])[0] || x.summary);
+  return `${VERD[x.verdict]}, ${SEVW[x.severity].toLowerCase()}, prioridad ${x.priority}. ${x.title}. ${x.escalate ? "Sube a " + x.escalate_to : "La resuelve la IA"}. Por qué: ${/[.…]$/.test(why) ? why : why + "."}`
+    + (x.related.length ? ` Relacionada con ${x.related.map(r => r.ticket_id).join(", ")}.` : "");
 }
-function demoTick() { if (Demo.paused || !Demo.on) return; const s = Demo.steps[Demo.i]; if (!defWaiting(s) && (Date.now() - Demo.st0) / 1000 >= s.seconds) { if (Demo.i < Demo.steps.length - 1) demoGo(Demo.i + 1); else Demo.paused = true; } demoRender(); }
 async function demoStart() {
-  Demo.cfg = await (await fetch("demo.json", { cache: "no-store" })).json(); Demo.steps = Demo.cfg.steps;
-  Demo.on = true; document.body.classList.add("demo"); Demo.t0 = Date.now(); Demo.paused = false; $("#demobtn").textContent = "Salir de la demo";
-  demoGo(0); clearInterval(Demo.timer); Demo.timer = setInterval(demoTick, 250);
+  // La demo son solo las alertas cargadas en Defensa, una por pantalla. Se cargan antes, fuera de la demo.
+  let items = [];
+  try { if ((await api("/api/defensa")).loaded) items = (await api("/api/defensa/demo")).items; } catch (e) { }
+  if (!items.length) { await setView("defensa"); return toast("Primero carga las alertas en Defensa y luego pulsa «Modo demo»."); }
+  Demo.steps = items.map((x, i) => ({ title: `Alerta ${i + 1} de ${items.length} · ${x.rule_name}`, say: alertSay(x), do: { type: "defensa", index: i } }));
+  Demo.on = true; document.body.classList.add("demo"); $("#demobtn").textContent = "Salir de la demo";
+  demoGo(0);
 }
 function demoStop() {
-  Demo.on = false; Demo.gen++; clearInterval(Demo.timer); document.body.classList.remove("demo"); $("#slide").classList.remove("open"); hl(null); $("#demobtn").textContent = "Modo demo";
-  RT.onStop = null; if (RT.bpText) { RT.bpText = ""; RT.bps = new Set(["escalate"]); if (RT.d) RT.renderBps(); }  // Tiempo real vuelve a su parada normal
+  Demo.on = false; Demo.gen++; document.body.classList.remove("demo"); $("#slide").classList.remove("open"); hl(null); $("#demobtn").textContent = "Modo demo";
+  if (!$("#gdbox").hidden) gCmd("exit");  // vuelve a la tabla de Defensa
 }
 $("#demobtn").onclick = () => Demo.on ? demoStop() : demoStart();
 document.addEventListener("keydown", e => {
-  if (["INPUT", "TEXTAREA"].includes(e.target.tagName)) return;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
   if (e.key === "Escape") { if (Demo.on) demoStop(); else closeSheet(); return; }
   if (e.key === "d" && !Demo.on) return demoStart();
   if (!Demo.on) return;
   if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); demoGo(Demo.i + 1); }
-  if (e.key === "ArrowLeft") demoGo(Demo.i - 1);
-  if (e.key === "p") { Demo.paused = !Demo.paused; if (!Demo.paused) Demo.st0 = Date.now(); demoRender(); }
+  if (e.key === "ArrowLeft") { e.preventDefault(); demoGo(Demo.i - 1); }
   if (e.key === "n") { Demo.notes = !Demo.notes; demoRender(); }
 });
 

@@ -12,6 +12,7 @@ Pregenerar los análisis de la demo:  python -m soc.llm --precompute
 from __future__ import annotations
 
 import json
+import re
 import os
 import sys
 import threading
@@ -333,12 +334,22 @@ def chat_messages(ctx: str, history: list[dict], question: str):
     return msgs
 
 
+# «ACUERDO» en mayúsculas en cualquier sitio, o «Acuerdo» al principio de línea (no cuenta «de acuerdo: si bien…» en una frase)
+_AGREE = re.compile(r"(?:\*{0,2}ACUERDO|^[ \t]*\*{0,2}[Aa]cuerdo)\*{0,2}:\*{0,2}[ \t]*([Ss][ÍíIi]|[Nn][Oo])(?=$|[\s.,:;*])(.*)", re.M)
+
+
+def agreement_line(text: str) -> tuple[bool, str] | None:
+    """La última «ACUERDO: sí|no» del texto, esté en su propia línea o al final de un párrafo, y el motivo que la sigue."""
+    ms = list(_AGREE.finditer(text or ""))
+    if not ms:
+        return None
+    m = ms[-1]
+    return m.group(1).lower() != "no", m.group(2).strip(" .,:;*")
+
+
 def agreement(text: str) -> bool | None:
-    for line in reversed(text.strip().splitlines()):
-        l = line.strip().lower()
-        if l.startswith("acuerdo"):
-            return "sí" in l[:14] or "si" in l[:12]
-    return None
+    r = agreement_line(text)
+    return None if r is None else r[0]
 
 
 if __name__ == "__main__":
@@ -359,7 +370,8 @@ if __name__ == "__main__":
     if "--sim" in sys.argv:
         # Explicaciones del simulador que usa el guion de la demo (ui/demo.json, pasos «simulate»)
         from . import simulate as SIM
-        demo = json.load(open(os.path.join(os.path.dirname(__file__), "..", "ui", "demo.json"), encoding="utf-8"))
+        path = os.path.join(os.path.dirname(__file__), "..", "ui", "demo.json")  # ya no existe: la demo son las alertas de Defensa
+        demo = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {"steps": []}
         for st in demo["steps"]:
             d = st["do"]
             if d.get("type") != "simulate":
