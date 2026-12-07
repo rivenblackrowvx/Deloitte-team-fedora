@@ -17,7 +17,6 @@ Base: `http://localhost:8080`. Todo es JSON. La UI actual (`ui/`) es solo un cli
 | `GET /api/sample-alerts?n=` | Alertas de la muestra de desarrollo para la demo |
 | `POST /api/tickets/{id}/actions` | Cuerpo: `{index, approver}`. Si la acción requiere aprobación y no hay `approver`, devuelve 400. Si lo hay, pide el `approval_token` a la API simulada y ejecuta |
 | `POST /api/tickets/{id}/decision` | Cuerpo: `{decision: confirm/reject, verdict, analyst, note}`. Registra la decisión humana |
-| `POST /api/tickets/{id}/llm-review` | Segunda opinión de Claude (503 si no hay credenciales) |
 | `POST /api/demo/reset` | Quita los tickets de prueba de «En directo» (con sus informes y alertas); los del SIEM en directo se quedan. **No toca la auditoría**: el registro de acciones y las decisiones son de solo añadir |
 | `GET /api/actions` | Registro de acciones (más recientes primero), cuadrado con `GET /containment/log` de la API simulada: lo que conste allí y falte aquí se recupera con `recovered: true` |
 
@@ -47,3 +46,36 @@ El modo demo recorre, una por pantalla, las alertas cargadas en Defensa (`GET /a
 | `POST /api/defensa/review` | Cuerpo: `{alert_id, agree: true}` o `{alert_id, agree: false, verdict, note}`, o `{alert_id, clear: true}`. Guarda la revisión humana en `out/defensa/revisiones.json` |
 | `DELETE /api/defensa` | Quita las alertas de la defensa y los logs guardados. Los eventos ya cargados siguen en memoria hasta que reinicies |
 
+
+---
+
+## Anexo: endpoints que no estaban en este documento
+
+*Añadido al reorganizar el repositorio (diciembre de 2026), a partir de `server/app.py`. El resto de este documento es el original.*
+
+**Corrección:** se ha quitado de la tabla de arriba el endpoint `POST /api/tickets/{id}/llm-review`, que estaba documentado pero
+no existe en `server/app.py`. La segunda opinión de la IA la da Vigía con las rutas `/api/llm/...` de abajo.
+
+| Método y ruta | Qué hace |
+|---|---|
+| `GET /api/overview` | Datos compactos para el embudo y la línea de tiempo del panel: una fila por alerta |
+| `GET /api/llm/status` | Si Vigía está disponible, con qué modelo y, si no, por qué |
+| `GET /api/llm/config` · `POST /api/llm/config` | Configuración de Vigía. El POST cambia en caliente el modo (`{"mode": "local" \| "api"}`) o el modelo |
+| `GET /api/llm/analyze/{tid}` | Vigía analiza el caso en directo (texto en *streaming*). Con `?cached=true` devuelve el último análisis guardado |
+| `POST /api/llm/chat/{tid}` | Cuerpo: `{question, history}`. Respuesta de Vigía sobre el caso, en *streaming*. 503 si no hay IA disponible |
+| `POST /api/llm/alert` | Nota de Vigía sobre una alerta, escrita en directo. El texto guardado solo sale con `?cached=true` o si la IA no está disponible (y lo dice) |
+| `POST /api/llm/sim` | Cuerpo: `{item}` (un resultado del simulador). Vigía explica la simulación; usa la caché si ya existe |
+| `GET /api/replay/status` | Estado de la preparación de la vista de tiempo real (`ready`, `progress`) |
+| `GET /api/replay/timeline` | Datos de la reproducción en tiempo real. 409 mientras se prepara |
+| `GET /api/replay/events?t0=&t1=&limit=` | Eventos de log entre dos instantes (como mucho 7 días y 200 eventos) |
+| `GET /api/replay/alert/{aid}?at=arrival` | La alerta triada tal como se vio al llegar, más el resultado final para compararlo |
+| `GET /api/workflow/{tid}` | Seguimiento de un caso, fase a fase |
+| `GET /api/autonomy` · `POST /api/autonomy` | Modo de la IA. El POST lo cambia (`{"mode": "auto" \| "asistido" \| "manual"}`); en `auto` ejecuta en ese momento las acciones del N1 pendientes |
+| `GET /api/sim/scenarios` | Casos reales del simulador (ataques y ruido habitual) |
+| `GET /api/sim/mutations` | Las variaciones «¿y si…?» disponibles |
+| `GET /api/sim/search?rule=&q=&n=` | Busca alertas del dataset por regla o texto |
+| `POST /api/sim/run` | Cuerpo: `{alert_ids}` o `{alerts}`, y opcionalmente `mutation`. Tría y devuelve los resultados del simulador |
+| `POST /api/sim/mutate` | Cuerpo: `{alert, mutation}`. Devuelve la alerta modificada |
+| `GET /api/sim/labels` · `POST /api/sim/labels` | Decisiones de analista de referencia (`soc/labels.json` + `out/analyst_labels.jsonl`). El POST guarda una nueva |
+| `POST /api/sim/validate` | Compara la IA con las decisiones de referencia (matriz de confusión). Con `{"sample": N}` añade N alertas al azar |
+| `GET /api/export/tickets.jsonl` · `GET /api/export/incidents.json` | Descarga de los ficheros de salida |
